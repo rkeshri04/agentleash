@@ -1,0 +1,96 @@
+"""Render check results as short, line-oriented text for people and AI agents."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Sequence
+from typing import TextIO
+
+from diffguard.config import ALLOW_VARIABLE, RULES
+from diffguard.diff_parser import FileDiff
+from diffguard.rules import Report, Violation
+
+_BOLD = "1"
+_DIM = "2"
+_RED = "1;31"
+_GREEN = "1;32"
+_YELLOW = "1;33"
+
+
+def use_color(stream: TextIO) -> bool:
+    """Color only real terminals, and never when NO_COLOR is set."""
+    if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb":
+        return False
+    return stream.isatty()
+
+
+def format_report(
+    report: Report, files: Sequence[FileDiff], source: str, *, color: bool = False
+) -> str:
+    """Render a report, where source names what was compared."""
+    source = _printable(source)
+    lines = []
+    if report.bypassed:
+        tag = _paint("[BYPASSED]", _YELLOW, color)
+        names = ", ".join(report.bypassed)
+        lines.append(f"{tag} {names}: not checked ({ALLOW_VARIABLE})")
+
+    if report.violations:
+        count = len(report.violations)
+        noun = "violation" if count == 1 else "violations"
+        headline = _paint(f"diffguard: {count} {noun}", _RED, color)
+        lines.append(f"{headline} in {source}")
+        lines += [_violation(v, color) for v in report.violations]
+        lines.append(_paint(_advice(report), _DIM, color))
+    elif len(report.bypassed) == len(RULES):
+        lines.append("diffguard: every rule is bypassed, nothing was checked")
+    else:
+        passed = _paint("diffguard: passed", _GREEN, color)
+        lines.append(f"{passed}, {_summary(files, source)}")
+    return "\n".join(lines)
+
+
+def format_error(message: str, *, color: bool = False) -> str:
+    """Render a git or configuration failure."""
+    return f"{_paint('diffguard: error:', _RED, color)} {_printable(message)}"
+
+
+def _violation(violation: Violation, color: bool) -> str:
+    line = _paint(f"[{violation.rule}]", _RED, color)
+    if violation.file is not None:
+        location = _printable(violation.file)
+        # Deleted lines are numbered in the old file, so "path:line" would point
+        # a reader at unrelated code. The message quotes those numbers instead.
+        if violation.line is not None and violation.rule != "deleted":
+            location = f"{location}:{violation.line}"
+        line += f" {_paint(location, _BOLD, color)}:"
+    return f"{line} {_printable(violation.message)}"
+
+
+def _advice(report: Report) -> str:
+    # Keep rules that are already bypassed, so that copying the value works.
+    failed = {v.rule for v in report.violations}
+    allow = ",".join(r for r in RULES if r in failed or r in report.bypassed)
+    return (
+        "Fix the violations above. If a change is intentional, "
+        f"ask the user to approve {ALLOW_VARIABLE}={allow}"
+    )
+
+
+def _summary(files: Sequence[FileDiff], source: str) -> str:
+    if not files:
+        return f"no {source}"
+    added = sum(len(f.added) for f in files)
+    removed = sum(len(f.removed) for f in files)
+    noun = "file" if len(files) == 1 else "files"
+    return f"{len(files)} {noun} (+{added} -{removed}) in {source}"
+
+
+def _printable(text: str) -> str:
+    # Paths and diff content are untrusted: a raw newline or escape sequence
+    # could forge output lines or drive the terminal.
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
+def _paint(text: str, style: str, color: bool) -> str:
+    return f"\033[{style}m{text}\033[0m" if color else text

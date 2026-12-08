@@ -9,6 +9,9 @@ description = "Deterministic guardrail that stops AI coding agents from shipping
 requires-python = ">=3.10"
 dependencies = []
 
+[project.scripts]
+diffguard = "diffguard.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest"]
 
