@@ -127,14 +127,14 @@ def get_diff(
         args.append(f"{base}...HEAD")
     args.append("--")
 
-    result = _run(args, cwd)
+    result = run_git(args, cwd)
     if result.returncode != 0:
         raise GitError(_describe_failure(result, cwd))
     output = result.stdout.decode("utf-8", errors="replace")
     return [file for file in parse_diff(output) if not file.is_ignored]
 
 
-def _run(
+def run_git(
     args: list[str], cwd: str | os.PathLike[str] | None
 ) -> subprocess.CompletedProcess[bytes]:
     # GIT_DIFF_OPTS can override the context size. Everything else is inherited,
@@ -152,7 +152,7 @@ def _describe_failure(
     result: subprocess.CompletedProcess[bytes], cwd: str | os.PathLike[str] | None
 ) -> str:
     # Outside a repository, `git diff` complains about unknown options instead.
-    probe = _run(["git", "rev-parse", "--is-inside-work-tree"], cwd)
+    probe = run_git(["git", "rev-parse", "--is-inside-work-tree"], cwd)
     if probe.stdout.strip() != b"true":
         return "not inside a git working tree"
     lines = result.stderr.decode("utf-8", errors="replace").strip().splitlines()
