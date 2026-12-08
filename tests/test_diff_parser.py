@@ -227,6 +227,37 @@ def test_staged_and_unstaged_are_separate(repo):
     assert only(get_diff("unstaged", cwd=repo.path)).path == "b.py"
 
 
+def test_worktree_mode_covers_staged_unstaged_and_untracked(repo):
+    repo.commit({"a.py": "a\n", "b.py": "b\n"})
+    repo.stage("a.py", "a2\n")
+    repo.write("b.py", "b2\n")
+    repo.write("new dir/c *.py", "c\n")
+    repo.write("empty.py", "")
+    repo.write("blob.bin", b"\x00\x01")
+    repo.write("yarn.lock", "lock\n")
+
+    (repo.path / "sub").mkdir()
+
+    files = {f.path: f for f in get_diff("worktree", cwd=repo.path / "sub")}
+
+    assert sorted(files) == ["a.py", "b.py", "empty.py", "new dir/c *.py"]
+    assert files["new dir/c *.py"].is_new and files["empty.py"].is_new
+    assert files["new dir/c *.py"].added == [DiffLine(1, "c")]
+    assert not files["a.py"].is_new
+
+
+def test_worktree_mode_honors_an_alternative_index(repo, monkeypatch, tmp_path):
+    repo.commit({"a.py": "a\n"})
+    index = tmp_path / "other-index"
+    index.write_bytes((repo.path / ".git/index").read_bytes())
+    before = index.read_bytes()
+    monkeypatch.setenv("GIT_INDEX_FILE", str(index))
+    repo.write("new.py", "n\n")
+
+    assert only(get_diff("worktree", cwd=repo.path)).path == "new.py"
+    assert index.read_bytes() == before
+
+
 def test_base_mode_covers_only_commits_since_the_fork_point(repo):
     repo.commit({"a.py": "a\n"})
     repo.git("switch", "--quiet", "-c", "feature")

@@ -425,24 +425,99 @@ def test_stop_blocks_on_staged_violations(project, hook):
     code, out, err = hook("stop", {"stop_hook_active": False})
 
     assert (code, out) == (2, "")
-    assert "1 violation in staged changes" in err
+    assert "1 violation in uncommitted changes" in err
     assert "DIFFGUARD_ALLOW=deleted" in err
 
 
-def test_stop_falls_back_to_unstaged_changes(project, hook):
+def test_stop_checks_unstaged_edits(project, hook):
     project.write("test_app.py", TEST_AFTER)
 
     code, _, err = hook("stop", {})
 
     assert code == 2
-    assert "in unstaged changes" in err
+    assert "in uncommitted changes" in err
 
 
-def test_stop_prefers_staged_changes(project, hook):
+def test_stop_checks_unstaged_work_when_something_is_staged(project, hook):
     project.stage("app.py", "x = 1\n")
     project.write("test_app.py", TEST_AFTER)
 
+    code, _, err = hook("stop", {})
+
+    assert code == 2
+    assert "[deleted] test_app.py" in err
+
+
+def test_stop_counts_untracked_files(project, hook):
+    for number in range(6):
+        project.write(f"pkg/new_{number}.py", "x = 1\n" * 50)
+
+    code, _, err = hook("stop", {})
+
+    assert code == 2
+    assert "diff changes 300 lines" in err
+    assert "diff creates 6 files" in err
+
+
+def test_stop_leaves_the_index_alone(project, hook):
+    project.stage("app.py", "x = 1\n")
+    project.write("untracked.py", "y = 2\n")
+    index = project.path / ".git/index"
+    before = (index.read_bytes(), project.git("status", "--porcelain"))
+
     assert hook("stop", {}) == (0, "", "")
+    assert (index.read_bytes(), project.git("status", "--porcelain")) == before
+
+
+def test_stop_skips_ignored_files_and_nested_repositories(project, hook):
+    project.commit({".gitignore": "build/\n"})
+    project.write("build/out.py", "x = 1\n" * 300)
+    project.write("vendor/lib/code.py", "x = 1\n" * 300)
+    project.git("init", "--quiet", "vendor/lib")
+
+    assert hook("stop", {}) == (0, "", "")
+
+
+def test_stop_treats_a_moved_file_as_a_rename(project, hook):
+    body = "".join(f"def f{n}():\n    return {n}\n" for n in range(200))
+    project.commit({"big.py": body})
+    (project.path / "big.py").rename(project.path / "moved [1].py")
+
+    assert hook("stop", {}) == (0, "", "")
+
+
+def test_stop_finds_an_import_in_an_untracked_file(project, hook):
+    project.write("requirements.txt", "requests\n")
+    assert "[deps]" in hook("stop", {})[2]
+
+    project.write("client.py", "import requests\n")
+    assert hook("stop", {}) == (0, "", "")
+
+
+def test_stop_works_before_the_first_commit(repo, monkeypatch, hook):
+    monkeypatch.chdir(repo.path)
+    repo.stage("staged.py", "x = 1\n" * 200)
+    repo.write("untracked.py", "x = 1\n" * 100)
+
+    code, _, err = hook("stop", {})
+
+    assert code == 2
+    assert "diff changes 300 lines" in err
+
+
+def test_stop_works_from_a_subdirectory_of_a_linked_worktree(
+    project, hook, tmp_path, monkeypatch
+):
+    worktree = tmp_path / "worktree"
+    project.git("worktree", "add", "--quiet", str(worktree))
+    (worktree / "pkg").mkdir()
+    (worktree / "new.py").write_text("x = 1\n" * 300)
+    monkeypatch.chdir(worktree / "pkg")
+
+    code, _, err = hook("stop", {})
+
+    assert code == 2
+    assert "largest: new.py (300)" in err
 
 
 def test_stop_does_not_block_twice(project, hook):

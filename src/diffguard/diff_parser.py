@@ -19,7 +19,7 @@ LOCKFILES = frozenset(
 )
 MINIFIED_SUFFIXES = (".min.js", ".min.css")
 
-MODES = ("staged", "unstaged", "base")
+MODES = ("staged", "unstaged", "base", "worktree")
 
 # Every flag after "diff" pins down output that user config could otherwise change.
 _GIT_DIFF = (
@@ -110,7 +110,8 @@ def get_diff(
     """Return the non-ignored file diffs for the repository containing ``cwd``.
 
     ``mode`` is ``"staged"`` (index against HEAD), ``"unstaged"`` (working tree
-    against index) or ``"base"`` (commits on HEAD since it forked from ``base``).
+    against index), ``"base"`` (commits on HEAD since it forked from ``base``) or
+    ``"worktree"`` (working tree, untracked files included, against HEAD).
 
     Raises :class:`GitError` if git is unavailable or the diff fails.
     """
@@ -119,29 +120,94 @@ def get_diff(
     if (mode == "base") != bool(base):
         raise ValueError("base is required for mode 'base' and invalid otherwise")
 
-    args = list(_GIT_DIFF)
-    if mode == "staged":
-        args.append("--cached")
-    args.append("--end-of-options")  # A base such as "--output=x" is not a flag.
-    if mode == "base":
-        args.append(f"{base}...HEAD")
-    args.append("--")
-
-    result = run_git(args, cwd)
+    if mode == "worktree":
+        result = _diff_worktree(cwd)
+    elif mode == "base":
+        result = _diff([f"{base}...HEAD"], cwd)
+    else:
+        result = _diff([], cwd, options=["--cached"] if mode == "staged" else [])
     if result.returncode != 0:
         raise GitError(_describe_failure(result, cwd))
     output = result.stdout.decode("utf-8", errors="replace")
     return [file for file in parse_diff(output) if not file.is_ignored]
 
 
+def _diff(
+    revisions: list[str],
+    cwd: str | os.PathLike[str] | None,
+    *,
+    options: list[str] = [],
+    index: str | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    # --end-of-options keeps a base such as "--output=x" from being read as a flag.
+    args = [*_GIT_DIFF, *options, "--end-of-options", *revisions, "--"]
+    return run_git(args, cwd, index=index)
+
+
+def _diff_worktree(
+    cwd: str | os.PathLike[str] | None,
+) -> subprocess.CompletedProcess[bytes]:
+    # ":/" and --full-name cover the whole repository from any subdirectory.
+    listing = ["git", "ls-files", "--others", "--exclude-standard", "--full-name"]
+    listed = run_git([*listing, "-z", "--", ":/"], cwd)
+    if listed.returncode != 0:
+        raise GitError("not inside a git working tree")
+    # A trailing slash marks a nested repository, whose files are not ours.
+    untracked = [n for n in listed.stdout.split(b"\0") if n and not n.endswith(b"/")]
+    if not untracked:
+        return _diff_against_head(cwd)
+
+    query = ["--show-toplevel", "--path-format=absolute", "--git-path", "index"]
+    located = run_git(["git", "rev-parse", *query], cwd)
+    if located.returncode != 0:
+        raise GitError("cannot locate the git index")
+    root, index = os.fsdecode(located.stdout).splitlines()
+
+    import shutil
+    import tempfile
+
+    # git diff only sees files in the index. Marking them in a copy leaves the
+    # user's own index alone, and lets git pair a moved file with its old path.
+    with tempfile.TemporaryDirectory() as directory:
+        scratch = os.path.join(directory, "index")
+        if os.path.exists(index):
+            # copy2 keeps the mtime git needs to notice just-modified files.
+            shutil.copy2(index, scratch)
+        add = ["git", "--literal-pathspecs", "add", "--intent-to-add"]
+        add += ["--pathspec-from-file=-", "--pathspec-file-nul"]
+        added = run_git(add, root, index=scratch, stdin=b"\0".join(untracked))
+        if added.returncode != 0:
+            detail = added.stderr.decode("utf-8", errors="replace").strip()
+            raise GitError(f"cannot read untracked files: {detail}")
+        return _diff_against_head(root, index=scratch)
+
+
+def _diff_against_head(
+    cwd: str | os.PathLike[str] | None, *, index: str | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    result = _diff(["HEAD"], cwd, index=index)
+    head = ["git", "rev-parse", "--verify", "--quiet", "HEAD"]
+    if result.returncode == 0 or run_git(head, cwd).returncode == 0:
+        return result
+    # Before the first commit, everything is compared with the empty tree.
+    empty = run_git(["git", "hash-object", "-t", "tree", "--stdin"], cwd, stdin=b"")
+    return _diff([empty.stdout.decode().strip()], cwd, index=index)
+
+
 def run_git(
-    args: list[str], cwd: str | os.PathLike[str] | None
+    args: list[str],
+    cwd: str | os.PathLike[str] | None,
+    *,
+    index: str | None = None,
+    stdin: bytes | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     # GIT_DIFF_OPTS can override the context size. Everything else is inherited,
     # notably GIT_INDEX_FILE, which git sets while running pre-commit hooks.
     env = {k: v for k, v in os.environ.items() if k != "GIT_DIFF_OPTS"}
+    if index is not None:
+        env["GIT_INDEX_FILE"] = index
     try:
-        return subprocess.run(args, cwd=cwd, env=env, capture_output=True)
+        return subprocess.run(args, cwd=cwd, env=env, input=stdin, capture_output=True)
     except OSError as error:
         if cwd is not None and not os.path.isdir(cwd):
             raise GitError(f"not a directory: {os.fspath(cwd)}") from error

@@ -9,17 +9,19 @@ from pathlib import Path
 
 from diffguard.diff_parser import MODES, GitError, run_git
 
+_WORKING_TREE = ("unstaged", "worktree")
+
 
 @dataclass(frozen=True, slots=True)
 class Snapshot:
-    """The index (staged), working tree (unstaged) or HEAD (base) of a repository."""
+    """The index (staged), HEAD (base) or working tree (other modes) of a repository."""
 
     root: Path
     mode: str
 
     def read(self, path: str) -> str:
         """Return the text of a file given relative to the repository root."""
-        if self.mode == "unstaged":
+        if self.mode in _WORKING_TREE:
             try:
                 data = (self.root / path).read_bytes()
             except OSError as error:
@@ -41,7 +43,7 @@ class Snapshot:
         args += ["-I", "--ignore-case", "--fixed-strings"]
         if self.mode == "staged":
             args.append("--cached")
-        elif self.mode == "unstaged":
+        elif self.mode in _WORKING_TREE:
             args.append("--untracked")  # A new, not yet added file may use it.
         for needle in sorted(needles):
             args += ["-e", needle]

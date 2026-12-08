@@ -9,9 +9,9 @@ import sys
 from collections.abc import Iterator
 
 from diffguard.config import ConfigError
-from diffguard.diff_parser import GitError, run_git
+from diffguard.diff_parser import FileDiff, GitError
 from diffguard.formatter import format_error, format_report
-from diffguard.rules import check_repository
+from diffguard.rules import Report, check_repository
 
 STOP_COMMAND = "diffguard hook stop"
 PRE_BASH_COMMAND = "diffguard hook pre-bash"
@@ -55,18 +55,13 @@ def stop() -> int:
         return _FAILED
 
     try:
-        directory = _repository_directory()
-        source = "staged changes"
-        report, files = check_repository("staged", cwd=directory)
-        if not files:
-            source = "unstaged changes"
-            report, files = check_repository("unstaged", cwd=directory)
+        report, files = _check_uncommitted()
     except (GitError, ConfigError) as error:
         # Blocking would trap Claude on a problem that is not in its diff.
         print(format_error(str(error)), file=sys.stderr)
         return _FAILED
 
-    text = format_report(report, files, source)
+    text = format_report(report, files, "uncommitted changes")
     if report.violations:
         # Set once a Stop hook has already sent Claude back. Blocking again would
         # loop when the right answer is to stop and ask the user for approval.
@@ -123,13 +118,16 @@ def _read_payload() -> dict | None:
     return payload
 
 
-def _repository_directory() -> str | None:
-    # Hooks run wherever Claude last changed directory, which may be outside the
-    # repository. The check must not be skippable that way.
-    probe = run_git(["git", "rev-parse", "--is-inside-work-tree"], None)
-    if probe.stdout.strip() == b"true":
-        return None
-    return os.environ.get("CLAUDE_PROJECT_DIR")
+def _check_uncommitted() -> tuple[Report, list[FileDiff]]:
+    try:
+        return check_repository("worktree")
+    except GitError:
+        # Hooks run wherever Claude last changed directory, which may be outside
+        # the repository. The check must not be skippable that way.
+        project = os.environ.get("CLAUDE_PROJECT_DIR")
+        if not project:
+            raise
+        return check_repository("worktree", cwd=project)
 
 
 def _tell_user(message: str) -> None:
