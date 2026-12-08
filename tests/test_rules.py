@@ -5,7 +5,8 @@ import json
 import pytest
 
 from diffguard.config import RULES, Config, ConfigError, load_config, parse_allow
-from diffguard.diff_parser import GitError, get_diff
+from diffguard.diff_parser import get_diff
+from diffguard.git import GitError
 from diffguard.manifests import declared_dependencies
 from diffguard.rules import Violation, run_rules
 from diffguard.snapshot import open_snapshot

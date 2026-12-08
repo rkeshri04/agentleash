@@ -9,10 +9,10 @@ from diffguard.diff_parser import (
     LOCKFILES,
     DiffLine,
     FileDiff,
-    GitError,
     get_diff,
     parse_diff,
 )
+from diffguard.git import GitError
 
 TEN_LINES = "".join(f"line {i}\n" for i in range(1, 11))
 

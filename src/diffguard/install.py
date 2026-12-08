@@ -13,7 +13,7 @@ from pathlib import Path
 
 from diffguard.claude_hooks import PRE_BASH_COMMAND, STOP_COMMAND
 from diffguard.config import CONFIG_FILE, Config, ConfigError, load_config
-from diffguard.diff_parser import GitError, run_git
+from diffguard.git import GitError, run_git
 from diffguard.snapshot import open_snapshot
 
 CREATED = "created"

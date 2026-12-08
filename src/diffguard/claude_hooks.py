@@ -9,8 +9,9 @@ import sys
 from collections.abc import Iterator
 
 from diffguard.config import ConfigError
-from diffguard.diff_parser import FileDiff, GitError
+from diffguard.diff_parser import FileDiff
 from diffguard.formatter import format_error, format_report
+from diffguard.git import GitError
 from diffguard.rules import Report, check_repository
 
 STOP_COMMAND = "diffguard hook stop"

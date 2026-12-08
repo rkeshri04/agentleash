@@ -8,7 +8,6 @@ from collections.abc import Sequence
 
 from diffguard import __version__
 from diffguard.config import ConfigError
-from diffguard.diff_parser import GitError
 from diffguard.formatter import (
     format_error,
     format_init_header,
@@ -16,6 +15,7 @@ from diffguard.formatter import (
     format_step,
     use_color,
 )
+from diffguard.git import GitError
 from diffguard.rules import check_repository
 
 EXIT_PASS = 0
@@ -120,7 +120,7 @@ def _check(args: argparse.Namespace) -> int:
 def _init(args: argparse.Namespace) -> int:
     import shutil
 
-    from diffguard.hooks import FAILED, init_repository
+    from diffguard.install import FAILED, init_repository
 
     try:
         result = init_repository()

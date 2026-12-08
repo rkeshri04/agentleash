@@ -14,7 +14,7 @@ import pytest
 from diffguard.claude_hooks import PRE_BASH_COMMAND, STOP_COMMAND, find_hook_bypass
 from diffguard.cli import main
 from diffguard.config import Config, load_config
-from diffguard.hooks import PRE_COMMIT_BLOCK, detect_stacks
+from diffguard.install import PRE_COMMIT_BLOCK, detect_stacks
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
 

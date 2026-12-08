@@ -1,4 +1,4 @@
-"""Run ``git diff -U0`` and parse its output into :class:`FileDiff` objects."""
+"""Run git diff -U0 and parse its output into FileDiff objects."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass, field
+
+from diffguard.git import GitError, run_git
 
 LOCKFILES = frozenset(
     {
@@ -53,16 +55,12 @@ _ESCAPED_BYTES = {
 }
 
 
-class GitError(Exception):
-    """Git could not produce a usable diff. The CLI maps this to exit code 2."""
-
-
 @dataclass(frozen=True, slots=True)
 class DiffLine:
     """One added or removed line.
 
-    ``number`` is 1-based, in the new file for added lines and in the old file
-    for removed lines. ``content`` has no ``+``/``-`` marker or line ending.
+    The number is 1-based, in the new file for added lines and in the old file
+    for removed lines. The content has no +/- marker or line ending.
     """
 
     number: int
@@ -96,7 +94,7 @@ class FileDiff:
 
 
 def is_excluded_path(path: str) -> bool:
-    """Whether ``path`` names a lockfile or a minified bundle."""
+    """Whether a path names a lockfile or a minified bundle."""
     name = path.rpartition("/")[2]
     return name in LOCKFILES or name.endswith(MINIFIED_SUFFIXES)
 
@@ -107,13 +105,13 @@ def get_diff(
     base: str | None = None,
     cwd: str | os.PathLike[str] | None = None,
 ) -> list[FileDiff]:
-    """Return the non-ignored file diffs for the repository containing ``cwd``.
+    """Return the non-ignored file diffs for the repository containing cwd.
 
-    ``mode`` is ``"staged"`` (index against HEAD), ``"unstaged"`` (working tree
-    against index), ``"base"`` (commits on HEAD since it forked from ``base``) or
-    ``"worktree"`` (working tree, untracked files included, against HEAD).
+    The mode is "staged" (index against HEAD), "unstaged" (working tree against
+    index), "base" (commits on HEAD since it forked from the base branch) or
+    "worktree" (working tree, untracked files included, against HEAD).
 
-    Raises :class:`GitError` if git is unavailable or the diff fails.
+    Raises GitError if git is unavailable or the diff fails.
     """
     if mode not in MODES:
         raise ValueError(f"unknown diff mode: {mode!r}")
@@ -194,26 +192,6 @@ def _diff_against_head(
     return _diff([empty.stdout.decode().strip()], cwd, index=index)
 
 
-def run_git(
-    args: list[str],
-    cwd: str | os.PathLike[str] | None,
-    *,
-    index: str | None = None,
-    stdin: bytes | None = None,
-) -> subprocess.CompletedProcess[bytes]:
-    # GIT_DIFF_OPTS can override the context size. Everything else is inherited,
-    # notably GIT_INDEX_FILE, which git sets while running pre-commit hooks.
-    env = {k: v for k, v in os.environ.items() if k != "GIT_DIFF_OPTS"}
-    if index is not None:
-        env["GIT_INDEX_FILE"] = index
-    try:
-        return subprocess.run(args, cwd=cwd, env=env, input=stdin, capture_output=True)
-    except OSError as error:
-        if cwd is not None and not os.path.isdir(cwd):
-            raise GitError(f"not a directory: {os.fspath(cwd)}") from error
-        raise GitError(f"could not run git: {error}") from error
-
-
 def _describe_failure(
     result: subprocess.CompletedProcess[bytes], cwd: str | os.PathLike[str] | None
 ) -> str:
@@ -227,10 +205,10 @@ def _describe_failure(
 
 
 def parse_diff(text: str) -> list[FileDiff]:
-    """Parse unified diff text in git's format with ``a/`` and ``b/`` prefixes.
+    """Parse unified diff text in git's format with a/ and b/ prefixes.
 
     Returns every file, including ignored ones. Combined diffs of unmerged
-    files are skipped. Raises :class:`GitError` on a truncated or corrupt hunk.
+    files are skipped. Raises GitError on a truncated or corrupt hunk.
     """
     files: list[FileDiff] = []
     current: FileDiff | None = None
@@ -280,7 +258,7 @@ def parse_diff(text: str) -> list[FileDiff]:
 
 
 def _apply_header(file: FileDiff, line: str) -> None:
-    """Update ``file`` from one extended header line."""
+    """Update the file from one extended header line."""
     if line.startswith("new file mode "):
         file.is_new = True
     elif line.startswith("deleted file mode "):
@@ -302,7 +280,7 @@ def _apply_header(file: FileDiff, line: str) -> None:
 
 
 def _header_path(names: str) -> str:
-    """Extract the new path from the ``a/old b/new`` part of a diff header.
+    """Extract the new path from the "a/old b/new" part of a diff header.
 
     This is the only source of the path for binary, empty and mode-only changes.
     Unquoted names may contain spaces, which makes the split ambiguous. When the
