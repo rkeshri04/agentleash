@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from diffguard.config import RULES, Config
-from diffguard.diff_parser import DiffLine, FileDiff
+from diffguard.config import ALLOW_VARIABLE, RULES, Config, load_config, parse_allow
+from diffguard.diff_parser import DiffLine, FileDiff, get_diff
 from diffguard.manifests import (
     Ecosystem,
     ManifestError,
@@ -17,7 +18,7 @@ from diffguard.manifests import (
     matches_any,
     normalize,
 )
-from diffguard.snapshot import Snapshot
+from diffguard.snapshot import Snapshot, open_snapshot
 
 _LISTED = 3  # Examples quoted per message, to keep diagnostics short.
 
@@ -56,6 +57,20 @@ def run_rules(
     }
     violations = [v for rule in RULES if rule not in allowed for v in checks[rule]()]
     return Report(tuple(violations), tuple(r for r in RULES if r in allowed))
+
+
+def check_repository(
+    mode: str = "staged",
+    *,
+    base: str | None = None,
+    cwd: str | os.PathLike[str] | None = None,
+) -> tuple[Report, list[FileDiff]]:
+    """Check one diff of a repository, honoring its config and DIFFGUARD_ALLOW."""
+    snapshot = open_snapshot(mode, cwd=cwd)
+    config = load_config(snapshot.root)
+    allowed = parse_allow(os.environ.get(ALLOW_VARIABLE))
+    files = get_diff(mode, base=base, cwd=cwd)
+    return run_rules(files, snapshot, config, allowed), files
 
 
 # budget

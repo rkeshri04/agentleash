@@ -55,6 +55,18 @@ def format_error(message: str, *, color: bool = False) -> str:
     return f"{_paint('diffguard: error:', _RED, color)} {_printable(message)}"
 
 
+def format_init_header(root: os.PathLike[str], stacks: Sequence[str]) -> str:
+    """Render the first line of an init report."""
+    stack = ", ".join(stacks) if stacks else "no Python, JS or TS project files"
+    return f"diffguard init: {_printable(os.fspath(root))} ({stack})"
+
+
+def format_step(status: str, path: str, detail: str = "") -> str:
+    """Render what init did to one file."""
+    line = f"  {status:<9} {_printable(path)}"
+    return f"{line} ({_printable(detail)})" if detail else line
+
+
 def _violation(violation: Violation, color: bool) -> str:
     line = _paint(f"[{violation.rule}]", _RED, color)
     if violation.file is not None:

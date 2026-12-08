@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from collections.abc import Sequence
 
 from diffguard import __version__
-from diffguard.config import ALLOW_VARIABLE, ConfigError, load_config, parse_allow
-from diffguard.diff_parser import GitError, get_diff
-from diffguard.formatter import format_error, format_report, use_color
-from diffguard.rules import run_rules
-from diffguard.snapshot import open_snapshot
+from diffguard.config import ConfigError
+from diffguard.diff_parser import GitError
+from diffguard.formatter import (
+    format_error,
+    format_init_header,
+    format_report,
+    format_step,
+    use_color,
+)
+from diffguard.rules import check_repository
 
 EXIT_PASS = 0
 EXIT_VIOLATION = 1
@@ -66,6 +70,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     check.set_defaults(run=_check)
 
+    init = commands.add_parser(
+        "init",
+        help="set up diffguard in this repository",
+        description="Write .diffguard.json and install the git pre-commit and "
+        "Claude Code hooks. Safe to run again.",
+        allow_abbrev=False,
+    )
+    init.set_defaults(run=_init)
+
     demo = commands.add_parser(
         "demo",
         help="print a sample violation report",
@@ -73,6 +86,11 @@ def _build_parser() -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     demo.set_defaults(run=_demo)
+
+    # Without help text it is left out of --help: only Claude Code calls it.
+    hook = commands.add_parser("hook", allow_abbrev=False)
+    hook.add_argument("event", choices=("stop", "pre-bash"))
+    hook.set_defaults(run=_hook)
     return parser
 
 
@@ -90,17 +108,51 @@ def _check(args: argparse.Namespace) -> int:
         source = f"{mode} changes"
 
     try:
-        snapshot = open_snapshot(mode)
-        config = load_config(snapshot.root)
-        allowed = parse_allow(os.environ.get(ALLOW_VARIABLE))
-        files = get_diff(mode, base=args.base)
-        report = run_rules(files, snapshot, config, allowed)
+        report, files = check_repository(mode, base=args.base)
     except (GitError, ConfigError) as error:
         print(format_error(str(error), color=use_color(sys.stderr)), file=sys.stderr)
         return EXIT_ERROR
 
     print(format_report(report, files, source, color=use_color(sys.stdout)))
     return EXIT_VIOLATION if report.violations else EXIT_PASS
+
+
+def _init(args: argparse.Namespace) -> int:
+    import shutil
+
+    from diffguard.hooks import FAILED, init_repository
+
+    try:
+        result = init_repository()
+    except GitError as error:
+        print(format_error(str(error), color=use_color(sys.stderr)), file=sys.stderr)
+        return EXIT_ERROR
+
+    print(format_init_header(result.root, result.stacks))
+    failed = False
+    for step in result.steps:
+        if step.status == FAILED:
+            failed = True
+            message = f"{step.path}: {step.detail}"
+            color = use_color(sys.stderr)
+            print(format_error(message, color=color), file=sys.stderr)
+        else:
+            print(format_step(step.status, step.path, step.detail))
+
+    if shutil.which("diffguard") is None:
+        print(
+            "warning: `diffguard` is not on PATH, and the installed hooks call it "
+            "by name",
+            file=sys.stderr,
+        )
+    return EXIT_ERROR if failed else EXIT_PASS
+
+
+def _hook(args: argparse.Namespace) -> int:
+    # These exit codes follow the Claude Code hook protocol, not check's.
+    from diffguard import claude_hooks
+
+    return claude_hooks.stop() if args.event == "stop" else claude_hooks.pre_bash()
 
 
 def _demo(args: argparse.Namespace) -> int:
