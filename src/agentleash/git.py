@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 # An uncommented line of a hook script that runs the check.
-RUNS_CHECK = re.compile(rb"^[^#\n]*\bdiffguard\s+check\b", re.MULTILINE)
+RUNS_CHECK = re.compile(rb"^[^#\n]*\bagentleash\s+check\b", re.MULTILINE)
 
 
 class GitError(Exception):
@@ -54,10 +54,10 @@ def pre_commit_path(root: Path) -> Path:
 
 
 def commit_runs_check(root: Path) -> bool:
-    """Whether committing in this repository would run diffguard."""
+    """Whether committing in this repository would run agentleash."""
     # The pre-commit framework runs hooks from its own config, not from a script.
     framework = root / ".pre-commit-config.yaml"
-    if framework.is_file() and b"diffguard" in framework.read_bytes():
+    if framework.is_file() and b"agentleash" in framework.read_bytes():
         return True
     hook = pre_commit_path(root)
     if not hook.is_file() or not RUNS_CHECK.search(hook.read_bytes()):

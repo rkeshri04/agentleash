@@ -1,16 +1,16 @@
 # Architecture
 
-diffguard checks a git diff against fixed rules. It is deterministic, with no network access and no model calls, and uses only the Python standard library and `git`. For usage and configuration, see the [README](README.md).
+agentleash checks a git diff against fixed rules. It is deterministic, with no network access and no model calls, and uses only the Python standard library and `git`. For usage and configuration, see the [README](README.md).
 
 ## How a check runs
 
 ```
-diffguard check            diffguard hook stop
+agentleash check            agentleash hook stop
       (cli)                  (claude_hooks)
         └──────────┬───────────────┘
                    ▼
         check_repository (rules)
-           1. config       load .diffguard.json and DIFFGUARD_ALLOW
+           1. config       load .agentleash.json and AGENTLEASH_ALLOW
            2. diff_parser  run git diff, return changed lines per file
            3. rules        budget, deleted, deps
                    ▼
@@ -24,7 +24,7 @@ diffguard check            diffguard hook stop
 
 ## Source layout
 
-All code is in `src/diffguard/`.
+All code is in `src/agentleash/`.
 
 | Module | Responsibility |
 | :--- | :--- |
@@ -33,14 +33,14 @@ All code is in `src/diffguard/`.
 | `diff_parser.py` | Run `git diff` for each mode and parse the output |
 | `snapshot.py` | Read and search files as they appear after the change |
 | `manifests.py` | Parse `package.json`, `requirements*.txt` and `pyproject.toml`, and find imports |
-| `config.py` | `.diffguard.json` and `DIFFGUARD_ALLOW` |
+| `config.py` | `.agentleash.json` and `AGENTLEASH_ALLOW` |
 | `formatter.py` | Render reports and errors as text |
 | `git.py` | Run git commands, and locate and inspect the pre-commit hook |
-| `install.py` | `diffguard init`: write the config and install the hooks |
+| `install.py` | `agentleash init`: write the config and install the hooks |
 | `claude_hooks.py` | Respond when Claude Code calls a hook |
 | `history.py` | Count the lines in recent commits, so `init` can compare them with the limit |
-| `demo.py` | Sample report for `diffguard demo`, produced by the real rules |
-| `__main__.py` | Support `python -m diffguard` |
+| `demo.py` | Sample report for `agentleash demo`, produced by the real rules |
+| `__main__.py` | Support `python -m agentleash` |
 
 ## Design principles
 

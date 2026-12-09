@@ -6,9 +6,9 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from diffguard import __version__
-from diffguard.config import ConfigError
-from diffguard.formatter import (
+from agentleash import __version__
+from agentleash.config import ConfigError
+from agentleash.formatter import (
     format_error,
     format_history,
     format_init_header,
@@ -17,8 +17,8 @@ from diffguard.formatter import (
     format_step,
     use_color,
 )
-from diffguard.git import GitError
-from diffguard.rules import check_repository
+from agentleash.git import GitError
+from agentleash.rules import check_repository
 
 EXIT_PASS = 0
 EXIT_VIOLATION = 1
@@ -26,7 +26,7 @@ EXIT_ERROR = 2  # Also what argparse uses for bad usage.
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run diffguard and return its exit code."""
+    """Run agentleash and return its exit code."""
     # Diffs can hold characters the terminal cannot encode. Crashing on one
     # would exit 1, which callers read as a violation.
     for stream in (sys.stdout, sys.stderr):
@@ -38,7 +38,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="diffguard",
+        prog="agentleash",
         description="Check a git diff for bloat, silent deletions and unused "
         "dependencies.",
         allow_abbrev=False,
@@ -74,8 +74,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
     init = commands.add_parser(
         "init",
-        help="set up diffguard in this repository",
-        description="Write .diffguard.json and install the git pre-commit and "
+        help="set up agentleash in this repository",
+        description="Write .agentleash.json and install the git pre-commit and "
         "Claude Code hooks. Safe to run again.",
         allow_abbrev=False,
     )
@@ -122,9 +122,9 @@ def _check(args: argparse.Namespace) -> int:
 def _init(args: argparse.Namespace) -> int:
     import shutil
 
-    from diffguard.config import load_config
-    from diffguard.history import commit_sizes
-    from diffguard.install import FAILED, init_repository
+    from agentleash.config import load_config
+    from agentleash.history import commit_sizes
+    from agentleash.install import FAILED, init_repository
 
     try:
         result = init_repository()
@@ -153,9 +153,9 @@ def _init(args: argparse.Namespace) -> int:
         print()
         print(format_init_hint(color=shown))
 
-    if shutil.which("diffguard") is None:
+    if shutil.which("agentleash") is None:
         print(
-            "warning: `diffguard` is not on PATH, and the installed hooks call it "
+            "warning: `agentleash` is not on PATH, and the installed hooks call it "
             "by name",
             file=sys.stderr,
         )
@@ -164,7 +164,7 @@ def _init(args: argparse.Namespace) -> int:
 
 def _hook(args: argparse.Namespace) -> int:
     # These exit codes follow the Claude Code hook protocol, not check's.
-    from diffguard import claude_hooks
+    from agentleash import claude_hooks
 
     handlers = {
         "stop": claude_hooks.stop,
@@ -176,7 +176,7 @@ def _hook(args: argparse.Namespace) -> int:
 
 def _demo(args: argparse.Namespace) -> int:
     # Imported here so that check does not pay for the sample data.
-    from diffguard.demo import demo_diff, demo_report
+    from agentleash.demo import demo_diff, demo_report
 
     print("Sample data: your repository is not read or changed.\n")
     color = use_color(sys.stdout)

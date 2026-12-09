@@ -6,9 +6,9 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from diffguard.diff_parser import FileDiff
-from diffguard.git import run_git
-from diffguard.rules import outside_budget
+from agentleash.diff_parser import FileDiff
+from agentleash.git import run_git
+from agentleash.rules import outside_budget
 
 RECENT_COMMITS = 100
 

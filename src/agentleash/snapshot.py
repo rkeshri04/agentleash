@@ -7,8 +7,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from diffguard.diff_parser import MODES
-from diffguard.git import GitError, run_git
+from agentleash.diff_parser import MODES
+from agentleash.git import GitError, run_git
 
 _WORKING_TREE = ("unstaged", "worktree")
 

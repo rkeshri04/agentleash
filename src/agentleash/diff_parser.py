@@ -7,7 +7,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 
-from diffguard.git import GitError, run_git
+from agentleash.git import GitError, run_git
 
 LOCKFILES = frozenset(
     {

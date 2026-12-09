@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from diffguard import __version__
-from diffguard.cli import main
-from diffguard.config import RULES
-from diffguard.demo import demo_report
-from diffguard.formatter import format_report, use_color
-from diffguard.rules import Report, Violation
+from agentleash import __version__
+from agentleash.cli import main
+from agentleash.config import RULES
+from agentleash.demo import demo_report
+from agentleash.formatter import format_report, use_color
+from agentleash.rules import Report, Violation
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
 
@@ -24,7 +24,7 @@ TEST_AFTER = "def test_total():\n    total = add(1, 2)\n"
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
     # The developer's own settings must not change what these tests see.
-    for name in ("DIFFGUARD_ALLOW", "NO_COLOR"):
+    for name in ("AGENTLEASH_ALLOW", "NO_COLOR"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -57,13 +57,13 @@ def test_clean_staged_change_passes(project, run):
     code, out, err = run("check")
 
     assert (code, err) == (0, "")
-    assert out == "diffguard: passed, 1 file (+2 -0) in staged changes\n"
+    assert out == "agentleash: passed, 1 file (+2 -0) in staged changes\n"
 
 
 def test_empty_diff_passes(project, run):
     code, out, _ = run("check")
 
-    assert (code, out) == (0, "diffguard: passed, no staged changes\n")
+    assert (code, out) == (0, "agentleash: passed, no staged changes\n")
 
 
 def test_violation_report(project, run):
@@ -73,13 +73,13 @@ def test_violation_report(project, run):
 
     assert (code, err) == (1, "")
     assert out.splitlines() == [
-        "diffguard: blocked, 1 problem in staged changes",
+        "agentleash: blocked, 1 problem in staged changes",
         "[deleted] test_app.py: removed 1 test check (assert): "
         "line 3 `assert total == 3`",
         "Fix it, or if this is intended:",
-        "  this commit only:  DIFFGUARD_ALLOW=deleted git commit",
+        "  this commit only:  AGENTLEASH_ALLOW=deleted git commit",
         '  this project:      set "deleted" to "warn" or "off" under "rules" '
-        "in .diffguard.json",
+        "in .agentleash.json",
         "Agents: ask the user before doing either.",
     ]
 
@@ -97,7 +97,7 @@ def test_realistic_agent_diff_trips_every_rule(project, run):
     assert "\n[budget] 502 lines changed" in out
     assert "\n[deleted] test_app.py: " in out
     assert "\n[deps] requirements.txt:1: added package `requests`" in out
-    assert "DIFFGUARD_ALLOW=budget,deleted,deps" in out
+    assert "AGENTLEASH_ALLOW=budget,deleted,deps" in out
 
 
 # check: diff sources
@@ -126,7 +126,7 @@ def test_base_checks_commits_since_the_fork(project, run):
 
 
 def test_check_works_from_a_subdirectory(project, run, monkeypatch):
-    project.write(".diffguard.json", '{"max_lines": 0}')
+    project.write(".agentleash.json", '{"max_lines": 0}')
     project.stage("pkg/app.py", "x = 1\n")
     monkeypatch.chdir(project.path / "pkg")
 
@@ -141,34 +141,34 @@ def test_check_works_from_a_subdirectory(project, run, monkeypatch):
 
 def test_bypass_skips_the_named_rule_and_says_so(project, run, monkeypatch):
     project.stage("test_app.py", TEST_AFTER)
-    monkeypatch.setenv("DIFFGUARD_ALLOW", "deleted")
+    monkeypatch.setenv("AGENTLEASH_ALLOW", "deleted")
 
     code, out, _ = run("check")
 
     assert code == 0
-    assert out.splitlines()[0] == "[BYPASSED] deleted: not checked (DIFFGUARD_ALLOW)"
+    assert out.splitlines()[0] == "[BYPASSED] deleted: not checked (AGENTLEASH_ALLOW)"
 
 
 def test_bypass_all_does_not_claim_a_pass(project, run, monkeypatch):
     project.stage("test_app.py", TEST_AFTER)
-    monkeypatch.setenv("DIFFGUARD_ALLOW", "all")
+    monkeypatch.setenv("AGENTLEASH_ALLOW", "all")
 
     code, out, _ = run("check")
 
     assert code == 0
     assert "[BYPASSED] budget, deleted, deps" in out
     assert "nothing was checked" in out
-    assert "diffguard: passed" not in out
+    assert "agentleash: passed" not in out
 
 
 def test_advice_keeps_rules_that_are_already_bypassed(project, run, monkeypatch):
     project.stage("test_app.py", TEST_AFTER)
-    monkeypatch.setenv("DIFFGUARD_ALLOW", "deps")
+    monkeypatch.setenv("AGENTLEASH_ALLOW", "deps")
 
     code, out, _ = run("check")
 
     assert code == 1
-    assert "DIFFGUARD_ALLOW=deleted,deps git commit\n" in out
+    assert "AGENTLEASH_ALLOW=deleted,deps git commit\n" in out
     assert 'set "deleted" to' in out
 
 
@@ -181,18 +181,18 @@ def test_outside_a_repository_is_an_error(tmp_path, monkeypatch, run):
     code, out, err = run("check")
 
     assert (code, out) == (2, "")
-    assert err == "diffguard: error: not inside a git working tree\n"
+    assert err == "agentleash: error: not inside a git working tree\n"
 
 
 def test_unknown_base_is_an_error(project, run):
     code, _, err = run("check", "--base", "no-such-branch")
 
     assert code == 2
-    assert err.startswith("diffguard: error: git diff failed")
+    assert err.startswith("agentleash: error: git diff failed")
 
 
 def test_invalid_config_is_an_error(project, run):
-    project.write(".diffguard.json", '{"max_line": 10}')
+    project.write(".agentleash.json", '{"max_line": 10}')
 
     code, _, err = run("check")
 
@@ -201,12 +201,12 @@ def test_invalid_config_is_an_error(project, run):
 
 
 def test_unknown_bypass_name_is_an_error(project, run, monkeypatch):
-    monkeypatch.setenv("DIFFGUARD_ALLOW", "budgets")
+    monkeypatch.setenv("AGENTLEASH_ALLOW", "budgets")
 
     code, _, err = run("check")
 
     assert code == 2
-    assert "unknown rule in DIFFGUARD_ALLOW: budgets" in err
+    assert "unknown rule in AGENTLEASH_ALLOW: budgets" in err
 
 
 @pytest.mark.parametrize(
@@ -225,11 +225,11 @@ def test_bad_usage_exits_2(run, argv):
     code, out, err = run(*argv)
 
     assert (code, out) == (2, "")
-    assert "usage: diffguard" in err
+    assert "usage: agentleash" in err
 
 
 def test_version(run):
-    assert run("--version")[:2] == (0, f"diffguard {__version__}\n")
+    assert run("--version")[:2] == (0, f"agentleash {__version__}\n")
 
 
 # demo
@@ -239,7 +239,7 @@ def test_demo_shows_every_rule_without_needing_a_repository(
     tmp_path, monkeypatch, run
 ):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("DIFFGUARD_ALLOW", "all")  # The demo ignores the bypass.
+    monkeypatch.setenv("AGENTLEASH_ALLOW", "all")  # The demo ignores the bypass.
 
     before = list(tmp_path.iterdir())
 
@@ -304,7 +304,7 @@ def test_exit_code_survives_an_unencodable_terminal(repo):
     env = {**os.environ, "PYTHONPATH": str(SOURCE), "PYTHONIOENCODING": "ascii"}
 
     result = subprocess.run(
-        [sys.executable, "-m", "diffguard", "check"],
+        [sys.executable, "-m", "agentleash", "check"],
         cwd=repo.path,
         env=env,
         capture_output=True,
@@ -318,21 +318,21 @@ def test_exit_code_survives_an_unencodable_terminal(repo):
 
 
 def test_warnings_are_shown_without_failing(project, run):
-    project.write(".diffguard.json", '{"rules": {"deleted": "warn"}}')
+    project.write(".agentleash.json", '{"rules": {"deleted": "warn"}}')
     project.stage("test_app.py", TEST_AFTER)
 
     code, out, _ = run("check")
 
     assert code == 0
     assert out.splitlines() == [
-        "diffguard: passed with 1 warning, 1 file (+0 -1) in staged changes",
+        "agentleash: passed with 1 warning, 1 file (+0 -1) in staged changes",
         "[deleted] (warning) test_app.py: removed 1 test check (assert): "
         "line 3 `assert total == 3`",
     ]
 
 
 def test_warnings_are_listed_but_not_offered_for_bypass(project, run):
-    project.write(".diffguard.json", '{"rules": {"deps": "warn"}}')
+    project.write(".agentleash.json", '{"rules": {"deps": "warn"}}')
     project.stage("test_app.py", TEST_AFTER)
     project.stage("requirements.txt", "requests\n")
 
@@ -341,25 +341,25 @@ def test_warnings_are_listed_but_not_offered_for_bypass(project, run):
     assert code == 1
     assert "blocked, 1 problem in" in out
     assert "[deps] (warning) requirements.txt:1:" in out
-    assert "DIFFGUARD_ALLOW=deleted git commit" in out
+    assert "AGENTLEASH_ALLOW=deleted git commit" in out
 
 
 def test_a_rule_that_is_off_says_nothing(project, run):
-    project.write(".diffguard.json", '{"rules": {"deleted": "off"}}')
+    project.write(".agentleash.json", '{"rules": {"deleted": "off"}}')
     project.stage("test_app.py", TEST_AFTER)
 
     code, out, _ = run("check")
 
-    assert (code, out) == (0, "diffguard: passed, 1 file (+0 -1) in staged changes\n")
+    assert (code, out) == (0, "agentleash: passed, 1 file (+0 -1) in staged changes\n")
 
 
 def test_all_rules_off_is_not_reported_as_a_pass(project, run):
     project.write(
-        ".diffguard.json",
+        ".agentleash.json",
         '{"rules": {"budget": "off", "deleted": "off", "deps": "off"}}',
     )
 
     code, out, _ = run("check")
 
     assert code == 0
-    assert out == "diffguard: every rule is off or bypassed, nothing was checked\n"
+    assert out == "agentleash: every rule is off or bypassed, nothing was checked\n"

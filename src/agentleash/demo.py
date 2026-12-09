@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from diffguard.diff_parser import DiffLine, FileDiff
-from diffguard.rules import Report, run_rules
+from agentleash.diff_parser import DiffLine, FileDiff
+from agentleash.rules import Report, run_rules
 
 _PACKAGE_JSON = """\
 {

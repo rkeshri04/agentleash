@@ -9,7 +9,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
-from diffguard.config import (
+from agentleash.config import (
     ALLOW_VARIABLE,
     OFF,
     RULES,
@@ -18,8 +18,8 @@ from diffguard.config import (
     load_config,
     parse_allow,
 )
-from diffguard.diff_parser import DiffLine, FileDiff, get_diff
-from diffguard.manifests import (
+from agentleash.diff_parser import DiffLine, FileDiff, get_diff
+from agentleash.manifests import (
     Ecosystem,
     ManifestError,
     declared_dependencies,
@@ -27,7 +27,7 @@ from diffguard.manifests import (
     matches_any,
     normalize,
 )
-from diffguard.snapshot import Snapshot, open_snapshot
+from agentleash.snapshot import Snapshot, open_snapshot
 
 _LISTED = 3  # Examples quoted per message, to keep diagnostics short.
 
@@ -49,7 +49,7 @@ class Violation:
 @dataclass(frozen=True, slots=True)
 class Report:
     violations: tuple[Violation, ...]  # Only these fail the check.
-    bypassed: tuple[str, ...]  # Rules skipped by DIFFGUARD_ALLOW.
+    bypassed: tuple[str, ...]  # Rules skipped by AGENTLEASH_ALLOW.
     warnings: tuple[Violation, ...] = ()
     disabled: tuple[str, ...] = ()  # Rules the config turns off.
 
@@ -86,7 +86,7 @@ def check_repository(
     base: str | None = None,
     cwd: str | os.PathLike[str] | None = None,
 ) -> tuple[Report, list[FileDiff]]:
-    """Check one diff of a repository, honoring its config and DIFFGUARD_ALLOW."""
+    """Check one diff of a repository, honoring its config and AGENTLEASH_ALLOW."""
     snapshot = open_snapshot(mode, cwd=cwd)
     config = load_config(snapshot.root)
     allowed = parse_allow(os.environ.get(ALLOW_VARIABLE))

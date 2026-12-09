@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "diffguard"
+name = "agentleash-cli"
 version = "1.0.0"
 description = "Deterministic guardrail that stops AI coding agents like Claude code from shipping bloated or destructive diffs."
 readme = "README.md"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]
-diffguard = "diffguard.cli:main"
+agentleash = "agentleash.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest"]

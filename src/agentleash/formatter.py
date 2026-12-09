@@ -6,9 +6,9 @@ import os
 from collections.abc import Sequence
 from typing import TextIO
 
-from diffguard.config import ALLOW_VARIABLE, CONFIG_FILE, RULES
-from diffguard.diff_parser import FileDiff
-from diffguard.rules import Report, Violation
+from agentleash.config import ALLOW_VARIABLE, CONFIG_FILE, RULES
+from agentleash.diff_parser import FileDiff
+from agentleash.rules import Report, Violation
 
 _BOLD = "1"
 _DIM = "2"
@@ -42,18 +42,18 @@ def format_report(
 
     if report.violations:
         count = _count(len(report.violations), "problem")
-        headline = _paint(f"diffguard: blocked, {count}", _RED, color)
+        headline = _paint(f"agentleash: blocked, {count}", _RED, color)
         lines.append(f"{headline} in {source}")
         lines.append(format_findings(report, color=color))
         lines.append(_paint(_advice(report, for_agent), _DIM, color))
     elif len(report.bypassed) == len(RULES):
-        lines.append("diffguard: every rule is bypassed, nothing was checked")
+        lines.append("agentleash: every rule is bypassed, nothing was checked")
     elif set(report.bypassed) | set(report.disabled) == set(RULES):
-        lines.append("diffguard: every rule is off or bypassed, nothing was checked")
+        lines.append("agentleash: every rule is off or bypassed, nothing was checked")
     else:
         warned = len(report.warnings)
         extra = f" with {_count(warned, 'warning')}" if warned else ""
-        passed = _paint(f"diffguard: passed{extra}", _YELLOW if warned else _GREEN, color)
+        passed = _paint(f"agentleash: passed{extra}", _YELLOW if warned else _GREEN, color)
         lines.append(f"{passed}, {_summary(files, source)}")
         if warned:
             lines.append(format_findings(report, color=color))
@@ -69,7 +69,7 @@ def format_findings(report: Report, *, color: bool = False) -> str:
 
 def format_error(message: str, *, color: bool = False) -> str:
     """Render a git or configuration failure."""
-    return f"{_paint('diffguard: error:', _RED, color)} {_printable(message)}"
+    return f"{_paint('agentleash: error:', _RED, color)} {_printable(message)}"
 
 
 def format_init_header(
@@ -77,7 +77,7 @@ def format_init_header(
 ) -> str:
     """Render the first line of an init report."""
     stack = ", ".join(stacks) if stacks else "no Python, JS or TS project files"
-    title = _paint("diffguard init:", _BOLD, color)
+    title = _paint("agentleash init:", _BOLD, color)
     return f"{title} {_printable(os.fspath(root))} {_paint(f'({stack})', _DIM, color)}"
 
 

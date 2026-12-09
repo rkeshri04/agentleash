@@ -12,17 +12,17 @@ from pathlib import Path
 
 import pytest
 
-from diffguard.claude_hooks import (
+from agentleash.claude_hooks import (
     PRE_BASH_COMMAND,
     PRE_EDIT_COMMAND,
     STOP_COMMAND,
     find_guard_override,
     find_hook_bypass,
 )
-from diffguard.cli import main
-from diffguard.config import Config, load_config
-from diffguard.history import commit_sizes
-from diffguard.install import PRE_COMMIT_BLOCK, detect_stacks
+from agentleash.cli import main
+from agentleash.config import Config, load_config
+from agentleash.history import commit_sizes
+from agentleash.install import PRE_COMMIT_BLOCK, detect_stacks
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
 
@@ -33,7 +33,7 @@ TEST_AFTER = "def test_total():\n    total = add(1, 2)\n"
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
     # These tests may themselves run under Claude Code or a bypass.
-    for name in ("DIFFGUARD_ALLOW", "CLAUDE_PROJECT_DIR"):
+    for name in ("AGENTLEASH_ALLOW", "CLAUDE_PROJECT_DIR"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -66,12 +66,12 @@ def hook(run, monkeypatch):
 
 @pytest.fixture
 def on_path(tmp_path, monkeypatch):
-    """Put a diffguard command that runs this source tree first on PATH."""
+    """Put an agentleash command that runs this source tree first on PATH."""
     directory = tmp_path / "bin"
     directory.mkdir()
-    script = directory / "diffguard"
+    script = directory / "agentleash"
     script.write_text(
-        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -m diffguard "$@"\n'
+        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -m agentleash "$@"\n'
     )
     script.chmod(0o755)
     monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
@@ -87,7 +87,7 @@ def commands(settings: dict, event: str) -> list[str]:
 
 
 def snapshot_of(repo) -> dict[str, tuple[bytes, int]]:
-    paths = [".diffguard.json", ".git/hooks/pre-commit", ".claude/settings.json"]
+    paths = [".agentleash.json", ".git/hooks/pre-commit", ".claude/settings.json"]
     return {
         p: ((repo.path / p).read_bytes(), (repo.path / p).stat().st_mode)
         for p in paths
@@ -110,7 +110,7 @@ def test_init_creates_every_file(project, run):
     code, out, _ = run("init")
 
     assert code == 0
-    assert "created   .diffguard.json" in out
+    assert "created   .agentleash.json" in out
     assert "created   .git/hooks/pre-commit" in out
     assert "created   .claude/settings.json (Stop and PreToolUse hooks)" in out
     assert load_config(project.path) == Config()
@@ -143,8 +143,8 @@ def test_init_works_from_a_subdirectory(project, run, monkeypatch):
     monkeypatch.chdir(project.path / "pkg")
 
     assert run("init")[0] == 0
-    assert (project.path / ".diffguard.json").is_file()
-    assert not (project.path / "pkg/.diffguard.json").exists()
+    assert (project.path / ".agentleash.json").is_file()
+    assert not (project.path / "pkg/.agentleash.json").exists()
 
 
 def test_init_outside_a_repository_is_an_error(tmp_path, monkeypatch, run):
@@ -153,8 +153,8 @@ def test_init_outside_a_repository_is_an_error(tmp_path, monkeypatch, run):
     code, out, err = run("init")
 
     assert (code, out) == (2, "")
-    assert err == "diffguard: error: not inside a git working tree\n"
-    assert list(tmp_path.glob(".diffguard.json")) == []
+    assert err == "agentleash: error: not inside a git working tree\n"
+    assert list(tmp_path.glob(".agentleash.json")) == []
 
 
 def test_stack_detection(repo):
@@ -169,20 +169,20 @@ def test_stack_detection(repo):
 
 
 def test_existing_config_is_kept(project, run):
-    project.write(".diffguard.json", '{"max_lines": 9}')
+    project.write(".agentleash.json", '{"max_lines": 9}')
 
     assert run("init")[0] == 0
-    assert (project.path / ".diffguard.json").read_text() == '{"max_lines": 9}'
+    assert (project.path / ".agentleash.json").read_text() == '{"max_lines": 9}'
 
 
 def test_broken_config_is_reported_and_the_rest_installed(project, run):
-    project.write(".diffguard.json", "{")
+    project.write(".agentleash.json", "{")
 
     code, _, err = run("init")
 
     assert code == 2
-    assert ".diffguard.json is not valid JSON" in err
-    assert (project.path / ".diffguard.json").read_text() == "{"
+    assert ".agentleash.json is not valid JSON" in err
+    assert (project.path / ".agentleash.json").read_text() == "{"
     assert (project.path / ".claude/settings.json").is_file()
 
 
@@ -214,8 +214,8 @@ def test_disabled_hook_is_enabled_with_a_notice(project, run):
     assert stat.S_IMODE(path.stat().st_mode) == 0o755
 
 
-def test_hook_that_already_runs_diffguard_is_left_alone(project, run):
-    text = "#!/bin/sh\ndiffguard check --staged\n"
+def test_hook_that_already_runs_agentleash_is_left_alone(project, run):
+    text = "#!/bin/sh\nagentleash check --staged\n"
     path = project.write(".git/hooks/pre-commit", text)
     path.chmod(0o755)
 
@@ -224,7 +224,7 @@ def test_hook_that_already_runs_diffguard_is_left_alone(project, run):
 
 
 def test_commented_out_check_does_not_count_as_installed(project, run):
-    path = project.write(".git/hooks/pre-commit", "#!/bin/sh\n# diffguard check\n")
+    path = project.write(".git/hooks/pre-commit", "#!/bin/sh\n# agentleash check\n")
 
     run("init")
 
@@ -241,7 +241,7 @@ def test_hook_that_is_not_shell_is_not_touched(project, run, content):
     code, _, err = run("init")
 
     assert code == 2
-    assert "diffguard check --staged" in err
+    assert "agentleash check --staged" in err
     assert path.read_bytes() == content
 
 
@@ -425,7 +425,7 @@ def test_existing_hook_still_decides_after_a_clean_check(project, run, on_path):
     result = commit(project)
 
     assert result.returncode != 0
-    assert "diffguard: passed" in result.stdout + result.stderr
+    assert "agentleash: passed" in result.stdout + result.stderr
     assert "mine" in result.stdout + result.stderr
 
 
@@ -439,10 +439,10 @@ def test_stop_blocks_on_staged_violations(project, hook):
 
     assert (code, out) == (2, "")
     assert err.splitlines() == [
-        "diffguard: blocked, 1 problem in uncommitted changes",
+        "agentleash: blocked, 1 problem in uncommitted changes",
         "[deleted] test_app.py: removed 1 test check (assert): "
         "line 3 `assert total == 3`",
-        "Fix it, or ask the user before allowing it (DIFFGUARD_ALLOW=deleted).",
+        "Fix it, or ask the user before allowing it (AGENTLEASH_ALLOW=deleted).",
     ]
 
 
@@ -544,7 +544,7 @@ def test_stop_does_not_block_twice(project, hook):
 
     assert (code, err) == (0, "")
     assert json.loads(out)["systemMessage"].splitlines() == [
-        "diffguard: still failing, not blocking again.",
+        "agentleash: still failing, not blocking again.",
         "[deleted] test_app.py: removed 1 test check (assert): "
         "line 3 `assert total == 3`",
     ]
@@ -552,7 +552,7 @@ def test_stop_does_not_block_twice(project, hook):
 
 def test_stop_reports_a_bypass_to_the_user(project, hook, monkeypatch):
     project.stage("test_app.py", TEST_AFTER)
-    monkeypatch.setenv("DIFFGUARD_ALLOW", "deleted")
+    monkeypatch.setenv("AGENTLEASH_ALLOW", "deleted")
 
     code, out, _ = hook("stop", {})
 
@@ -561,7 +561,7 @@ def test_stop_reports_a_bypass_to_the_user(project, hook, monkeypatch):
 
 
 def test_stop_does_not_block_on_a_config_error(project, hook):
-    project.write(".diffguard.json", "{")
+    project.write(".agentleash.json", "{")
 
     code, _, err = hook("stop", {})
 
@@ -674,16 +674,16 @@ def decision(out: str) -> dict:
 @pytest.mark.parametrize(
     "command",
     [
-        "DIFFGUARD_ALLOW=all git commit -m x",
-        'DIFFGUARD_ALLOW="budget,deps" git commit -m x',
-        "env DIFFGUARD_ALLOW=all git commit -m x",
-        "export DIFFGUARD_ALLOW=all && git commit -m x",
-        "declare -x DIFFGUARD_ALLOW=all",
-        "DIFFGUARD_ALLOW=all; git commit -m x",
-        "DIFFGUARD_ALLOW+=,deps git commit -m x",
-        "git add . && DIFFGUARD_ALLOW=$RULES git commit -m x",
-        "DIFFGUARD_ALLOW=all bash -c 'git commit -m x'",
-        "bash -c 'DIFFGUARD_ALLOW=all git commit -m x'",
+        "AGENTLEASH_ALLOW=all git commit -m x",
+        'AGENTLEASH_ALLOW="budget,deps" git commit -m x',
+        "env AGENTLEASH_ALLOW=all git commit -m x",
+        "export AGENTLEASH_ALLOW=all && git commit -m x",
+        "declare -x AGENTLEASH_ALLOW=all",
+        "AGENTLEASH_ALLOW=all; git commit -m x",
+        "AGENTLEASH_ALLOW+=,deps git commit -m x",
+        "git add . && AGENTLEASH_ALLOW=$RULES git commit -m x",
+        "AGENTLEASH_ALLOW=all bash -c 'git commit -m x'",
+        "bash -c 'AGENTLEASH_ALLOW=all git commit -m x'",
         "git -c core.hooksPath=/dev/null commit -m x",
         "git -c CORE.HOOKSPATH= commit -m x",
         "git --config-env=core.hooksPath=EMPTY commit -m x",
@@ -704,12 +704,12 @@ def test_guard_override_is_detected(command):
     "command",
     [
         "git commit -m x",
-        "git commit -m 'document DIFFGUARD_ALLOW=all'",
-        "echo DIFFGUARD_ALLOW=all",
-        "grep -rn DIFFGUARD_ALLOW= README.md",
-        "DIFFGUARD_ALLOW= git commit -m x",
-        "unset DIFFGUARD_ALLOW",
-        "git commit -F - <<'EOF'\nDIFFGUARD_ALLOW=all git commit\nEOF",
+        "git commit -m 'document AGENTLEASH_ALLOW=all'",
+        "echo AGENTLEASH_ALLOW=all",
+        "grep -rn AGENTLEASH_ALLOW= README.md",
+        "AGENTLEASH_ALLOW= git commit -m x",
+        "unset AGENTLEASH_ALLOW",
+        "git commit -F - <<'EOF'\nAGENTLEASH_ALLOW=all git commit\nEOF",
         "git config core.hooksPath",
         "git config --get core.hooksPath",
         "git config get core.hooksPath",
@@ -723,7 +723,7 @@ def test_commands_that_keep_the_checks_are_not_questioned(command):
 
 
 def test_pre_bash_asks_before_a_bypass(hook):
-    payload = {"tool_input": {"command": "DIFFGUARD_ALLOW=all git commit -m x"}}
+    payload = {"tool_input": {"command": "AGENTLEASH_ALLOW=all git commit -m x"}}
 
     first = hook("pre-bash", payload)
 
@@ -731,13 +731,13 @@ def test_pre_bash_asks_before_a_bypass(hook):
     assert (code, err) == (0, "")
     assert decision(out)["hookEventName"] == "PreToolUse"
     assert decision(out)["permissionDecision"] == "ask"
-    assert "sets DIFFGUARD_ALLOW" in decision(out)["permissionDecisionReason"]
+    assert "sets AGENTLEASH_ALLOW" in decision(out)["permissionDecisionReason"]
     # An approval covers one call: the same command is questioned again.
     assert hook("pre-bash", payload) == first
 
 
 def test_pre_bash_blocks_rather_than_asks_when_both_apply(hook):
-    command = "DIFFGUARD_ALLOW=all git commit --no-verify -m x"
+    command = "AGENTLEASH_ALLOW=all git commit --no-verify -m x"
 
     code, out, _ = hook("pre-bash", {"tool_input": {"command": command}})
 
@@ -747,9 +747,9 @@ def test_pre_bash_blocks_rather_than_asks_when_both_apply(hook):
 @pytest.mark.parametrize(
     "path",
     [
-        ".diffguard.json",
-        ".DiffGuard.json",
-        "pkg/../.diffguard.json",
+        ".agentleash.json",
+        ".AgentLeash.json",
+        "pkg/../.agentleash.json",
         ".claude/settings.json",
         ".claude/settings.local.json",
         ".git/config",
@@ -773,7 +773,7 @@ def test_pre_edit_asks_for_guarded_files(project, hook, path):
         "settings.json",
         ".claude/commands/review.md",
         "docs/pre-commit",
-        "diffguard.json",
+        "agentleash.json",
     ],
 )
 def test_pre_edit_leaves_other_files_alone(project, hook, path):
@@ -796,8 +796,8 @@ def test_pre_edit_follows_the_configured_hooks_path(project, hook, hooks_path, s
 
 
 def test_pre_edit_sees_through_a_symlink(project, hook):
-    project.write(".diffguard.json", "{}")
-    (project.path / "alias.json").symlink_to(project.path / ".diffguard.json")
+    project.write(".agentleash.json", "{}")
+    (project.path / "alias.json").symlink_to(project.path / ".agentleash.json")
     payload = {"tool_input": {"file_path": str(project.path / "alias.json")}}
 
     assert decision(hook("pre-edit", payload)[1])["permissionDecision"] == "ask"
@@ -825,15 +825,15 @@ def test_pre_edit_ignores_input_without_a_path(hook, tool_input):
 def test_init_says_where_to_change_the_rules(project, run):
     _, out, _ = run("init")
 
-    assert "edit .diffguard.json" in out
+    assert "edit .agentleash.json" in out
     for key in ("max_lines", "max_new_files", "rules"):
         assert f"\n  {key} " in out
     assert '"block" stops the commit, "warn" only tells you, "off" skips' in out
-    assert list(json.loads((project.path / ".diffguard.json").read_text()))[0] == "rules"
+    assert list(json.loads((project.path / ".agentleash.json").read_text()))[0] == "rules"
 
 
 def test_init_hint_is_left_out_when_a_step_fails(project, run):
-    project.write(".diffguard.json", "{")
+    project.write(".agentleash.json", "{")
 
     assert "To change what gets blocked" not in run("init")[1]
 
@@ -858,7 +858,7 @@ def test_init_compares_recent_commits_with_the_limit(repo, monkeypatch, run):
 def test_init_history_uses_the_existing_config(repo, monkeypatch, run):
     monkeypatch.chdir(repo.path)
     history(repo, *[3] * 10)
-    repo.write(".diffguard.json", '{"max_lines": 2, "budget_ignore": ["f0.py"]}')
+    repo.write(".agentleash.json", '{"max_lines": 2, "budget_ignore": ["f0.py"]}')
 
     assert "10 commits, 9 changed more than 2 lines" in run("init")[1]
 
@@ -901,7 +901,7 @@ def test_commit_sizes_skips_merges_and_stops_at_the_limit(repo, monkeypatch):
 
     assert sorted(commit_sizes(repo.path)) == [1, 2, 3]
 
-    monkeypatch.setattr("diffguard.history.RECENT_COMMITS", 2)
+    monkeypatch.setattr("agentleash.history.RECENT_COMMITS", 2)
     assert len(commit_sizes(repo.path)) == 2
 
 
@@ -914,18 +914,18 @@ def test_commit_sizes_never_reads_a_partial_clone(repo):
 
 @pytest.mark.parametrize("terminal", [True, False])
 def test_init_colors_only_a_terminal(project, run, monkeypatch, terminal):
-    monkeypatch.setattr("diffguard.cli.use_color", lambda stream: terminal)
+    monkeypatch.setattr("agentleash.cli.use_color", lambda stream: terminal)
 
     _, out, _ = run("init")
 
     assert ("\x1b[" in out) is terminal
     plain = re.sub(r"\x1b\[[\d;]*m", "", out)
-    assert "\n  created   .diffguard.json\n" in plain
-    assert "\n\nTo change what gets blocked, edit .diffguard.json:\n  rules  " in plain
+    assert "\n  created   .agentleash.json\n" in plain
+    assert "\n\nTo change what gets blocked, edit .agentleash.json:\n  rules  " in plain
 
 
 def test_stop_shows_warnings_without_blocking(project, hook):
-    project.write(".diffguard.json", '{"rules": {"deleted": "warn"}}')
+    project.write(".agentleash.json", '{"rules": {"deleted": "warn"}}')
     project.stage("test_app.py", TEST_AFTER)
 
     code, out, err = hook("stop", {})
@@ -936,7 +936,7 @@ def test_stop_shows_warnings_without_blocking(project, hook):
 
 def test_installed_hook_lets_a_warned_commit_through(project, run, on_path):
     run("init")
-    project.write(".diffguard.json", '{"rules": {"deleted": "warn"}}')
+    project.write(".agentleash.json", '{"rules": {"deleted": "warn"}}')
     project.stage("test_app.py", TEST_AFTER)
 
     result = commit(project)
@@ -954,7 +954,7 @@ UNCHECKED = "commits are not being checked"
 def installed(project, run):
     run("init")
     project.git("add", "-A")
-    project.git("commit", "--quiet", "--no-verify", "-m", "set up diffguard")
+    project.git("commit", "--quiet", "--no-verify", "-m", "set up agentleash")
     return project
 
 
@@ -964,7 +964,7 @@ def notice(hook, payload=None) -> str:
     return json.loads(out)["systemMessage"] if out else ""
 
 
-def test_stop_is_silent_while_the_hook_runs_diffguard(installed, hook):
+def test_stop_is_silent_while_the_hook_runs_agentleash(installed, hook):
     assert notice(hook) == ""
 
 
@@ -985,7 +985,7 @@ def test_stop_warns_when_the_hooks_directory_moves(installed, hook, run):
     [
         lambda path: path.unlink(),
         lambda path: path.write_text("#!/bin/sh\necho other\n"),
-        lambda path: path.write_text("#!/bin/sh\n# diffguard check\n"),
+        lambda path: path.write_text("#!/bin/sh\n# agentleash check\n"),
         lambda path: path.chmod(0o644),
     ],
     ids=["removed", "replaced", "commented-out", "not-executable"],
@@ -998,12 +998,12 @@ def test_stop_warns_when_the_hook_stops_working(installed, hook, damage):
 
 def test_stop_accepts_the_pre_commit_framework(installed, hook):
     (installed.path / ".git/hooks/pre-commit").unlink()
-    installed.write(".pre-commit-config.yaml", "repos: [{id: diffguard}]\n")
+    installed.write(".pre-commit-config.yaml", "repos: [{id: agentleash}]\n")
 
     assert UNCHECKED not in notice(hook)
 
 
-def test_stop_does_not_warn_where_diffguard_was_never_set_up(project, hook):
+def test_stop_does_not_warn_where_agentleash_was_never_set_up(project, hook):
     assert notice(hook) == ""
 
 

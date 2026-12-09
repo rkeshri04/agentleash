@@ -9,16 +9,16 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from diffguard.config import ALLOW_VARIABLE, CONFIG_FILE, ConfigError
-from diffguard.diff_parser import FileDiff
-from diffguard.formatter import format_error, format_findings, format_report
-from diffguard.git import GitError, commit_runs_check, pre_commit_path
-from diffguard.rules import Report, check_repository
-from diffguard.snapshot import open_snapshot
+from agentleash.config import ALLOW_VARIABLE, CONFIG_FILE, ConfigError
+from agentleash.diff_parser import FileDiff
+from agentleash.formatter import format_error, format_findings, format_report
+from agentleash.git import GitError, commit_runs_check, pre_commit_path
+from agentleash.rules import Report, check_repository
+from agentleash.snapshot import open_snapshot
 
-STOP_COMMAND = "diffguard hook stop"
-PRE_BASH_COMMAND = "diffguard hook pre-bash"
-PRE_EDIT_COMMAND = "diffguard hook pre-edit"
+STOP_COMMAND = "agentleash hook stop"
+PRE_BASH_COMMAND = "agentleash hook pre-bash"
+PRE_EDIT_COMMAND = "agentleash hook pre-edit"
 
 _ALLOW = 0
 _FAILED = 1
@@ -86,7 +86,7 @@ def stop() -> int:
             return _BLOCK
         # The full report was shown when Claude was sent back.
         findings = format_findings(report)
-        notices.append(f"diffguard: still failing, not blocking again.\n{findings}")
+        notices.append(f"agentleash: still failing, not blocking again.\n{findings}")
     elif report.bypassed or report.warnings:
         notices.append(text)
 
@@ -111,7 +111,7 @@ def pre_bash() -> int:
 
     if flag := find_hook_bypass(command):
         print(
-            f"diffguard: blocked `git commit {flag}` because it skips the pre-commit "
+            f"agentleash: blocked `git commit {flag}` because it skips the pre-commit "
             "check. Commit without that flag. If the check fails, fix the violations "
             "or ask the user.",
             file=sys.stderr,
@@ -193,7 +193,7 @@ def _check_uncommitted() -> tuple[Report, list[FileDiff], str | None]:
 
 
 def _unchecked_commits(project: str | None) -> str | None:
-    """Warn when a repository set up for diffguard no longer checks commits."""
+    """Warn when a repository set up for agentleash no longer checks commits."""
     try:
         root = open_snapshot(cwd=project).root
         if not (root / CONFIG_FILE).is_file() or commit_runs_check(root):
@@ -201,8 +201,8 @@ def _unchecked_commits(project: str | None) -> str | None:
     except (GitError, OSError):
         return None
     return (
-        "diffguard: commits are not being checked, because the git pre-commit hook "
-        "does not run diffguard. Run `diffguard init` to fix it."
+        "agentleash: commits are not being checked, because the git pre-commit hook "
+        "does not run agentleash. Run `agentleash init` to fix it."
     )
 
 
@@ -216,7 +216,7 @@ def _ask_user(reason: str) -> None:
     decision = {
         "hookEventName": "PreToolUse",
         "permissionDecision": "ask",
-        "permissionDecisionReason": f"diffguard: {reason} Approve only if intended.",
+        "permissionDecisionReason": f"agentleash: {reason} Approve only if intended.",
     }
     print(json.dumps({"hookSpecificOutput": decision}))
 

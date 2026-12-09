@@ -46,7 +46,7 @@ AFTER = {
 COLUMNS = 96
 CHAR_WIDTH, LINE_HEIGHT, PADDING, TITLE_BAR = 8.8, 21, 18, 34
 FOREGROUND = "#d4d4d4"
-# The SGR codes that diffguard's formatter emits.
+# The SGR codes that agentleash's formatter emits.
 STYLES = {
     "1": 'font-weight="bold"',
     "2": 'fill="#8b949e"',
@@ -61,18 +61,18 @@ def blocked_commit() -> str:
     """Return what a terminal shows when the installed hook rejects a commit."""
     with tempfile.TemporaryDirectory() as directory:
         repo = Path(directory, "repo")
-        shim = Path(directory, "bin", "diffguard")
+        shim = Path(directory, "bin", "agentleash")
         repo.mkdir()
         shim.parent.mkdir()
         shim.write_text(
-            f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -m diffguard "$@"\n'
+            f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -m agentleash "$@"\n'
         )
         shim.chmod(0o755)
 
         env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith("GIT_") and k not in ("DIFFGUARD_ALLOW", "NO_COLOR")
+            if not k.startswith("GIT_") and k not in ("AGENTLEASH_ALLOW", "NO_COLOR")
         }
         env |= {
             "PATH": f"{shim.parent}{os.pathsep}{env['PATH']}",
@@ -96,7 +96,7 @@ def blocked_commit() -> str:
             run("git", "add", "-A")
 
         run("git", "init", "--quiet")
-        run("diffguard", "init")
+        run("agentleash", "init")
         write(BEFORE)
         run("git", "commit", "--quiet", "-m", "base")
         write(AFTER)
@@ -104,7 +104,7 @@ def blocked_commit() -> str:
 
 
 def _run_in_terminal(args: list[str], cwd: Path, env: dict[str, str]) -> str:
-    # A pseudo-terminal, because diffguard only colors real terminals.
+    # A pseudo-terminal, because agentleash only colors real terminals.
     reader, writer = pty.openpty()
     with subprocess.Popen(args, cwd=cwd, env=env, stdout=writer, stderr=writer) as run:
         os.close(writer)

@@ -11,10 +11,10 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from diffguard.claude_hooks import PRE_BASH_COMMAND, PRE_EDIT_COMMAND, STOP_COMMAND
-from diffguard.config import CONFIG_FILE, Config, ConfigError, load_config
-from diffguard.git import RUNS_CHECK, GitError, git_path, pre_commit_path
-from diffguard.snapshot import open_snapshot
+from agentleash.claude_hooks import PRE_BASH_COMMAND, PRE_EDIT_COMMAND, STOP_COMMAND
+from agentleash.config import CONFIG_FILE, Config, ConfigError, load_config
+from agentleash.git import RUNS_CHECK, GitError, git_path, pre_commit_path
+from agentleash.snapshot import open_snapshot
 
 CREATED = "created"
 UPDATED = "updated"
@@ -23,9 +23,9 @@ FAILED = "failed"
 
 SETTINGS_FILE = ".claude/settings.json"
 PRE_COMMIT_BLOCK = (
-    b"# >>> diffguard >>>\n"
-    b"diffguard check --staged || exit $?\n"
-    b"# <<< diffguard <<<\n"
+    b"# >>> agentleash >>>\n"
+    b"agentleash check --staged || exit $?\n"
+    b"# <<< agentleash <<<\n"
 )
 
 _SHELL_SHEBANG = re.compile(
@@ -64,7 +64,7 @@ class _Refused(Exception):
 
 
 def init_repository(cwd: str | os.PathLike[str] | None = None) -> InitResult:
-    """Set up diffguard in the repository containing cwd, keeping what exists."""
+    """Set up agentleash in the repository containing cwd, keeping what exists."""
     root = open_snapshot(cwd=cwd).root
     hook = pre_commit_path(root)
     steps = (
@@ -103,7 +103,7 @@ def _write_config(root: Path) -> tuple[str, str]:
 
 
 def _install_pre_commit(root: Path, path: Path) -> tuple[str, str]:
-    command = "diffguard check --staged"
+    command = "agentleash check --staged"
     common = root / git_path(root, "--git-common-dir")
     if not _is_within(path.parent, root, common):
         raise _Refused(

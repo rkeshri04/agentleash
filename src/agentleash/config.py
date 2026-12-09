@@ -1,4 +1,4 @@
-"""Load .diffguard.json and the DIFFGUARD_ALLOW escape hatch."""
+"""Load .agentleash.json and the AGENTLEASH_ALLOW escape hatch."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-CONFIG_FILE = ".diffguard.json"
-ALLOW_VARIABLE = "DIFFGUARD_ALLOW"
+CONFIG_FILE = ".agentleash.json"
+ALLOW_VARIABLE = "AGENTLEASH_ALLOW"
 RULES = ("budget", "deleted", "deps")
 BLOCK, WARN, OFF = LEVELS = ("block", "warn", "off")
 

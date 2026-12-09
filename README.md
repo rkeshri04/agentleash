@@ -1,10 +1,10 @@
-# diffguard
+# agentleash
 
-A guardrail for AI-written diffs. When Claude Code finishes a turn, diffguard checks the uncommitted changes and sends Claude back to fix deleted tests, dropped error handling, unused dependencies or oversized diffs. A git pre-commit hook runs the same checks at commit time, whichever agent or person made the change.
+Keep your coding agent on a leash. When Claude Code finishes a turn, agentleash checks the uncommitted changes and sends Claude back to fix deleted tests, dropped error handling, unused dependencies or oversized diffs. A git pre-commit hook runs the same checks at commit time, whichever agent or person made the change.
 
-![A blocked git commit: diffguard reports a removed error handling block, a removed test check and an added package that no code uses](https://raw.githubusercontent.com/rkeshri04/diffguard/main/assets/blocked-commit.svg)
+![A blocked git commit: agentleash reports a removed error handling block, a removed test check and an added package that no code uses](https://raw.githubusercontent.com/rkeshri04/agentleash/main/assets/blocked-commit.svg)
 
-An agent removes a test assertion, drops an error handler and adds a package it never imports, and the commit is blocked. Each finding is one line, so an agent can read it and correct itself. Run `diffguard demo` to see a sample report without touching a repository.
+An agent removes a test assertion, drops an error handler and adds a package it never imports, and the commit is blocked. Each finding is one line, so an agent can read it and correct itself. Run `agentleash demo` to see a sample report without touching a repository.
 
 - **Deterministic:** plain rules over `git diff`. No LLM calls, no network.
 - **Fast:** typically under 100ms. Diffs that add dependencies take a little longer, because your source is searched for imports.
@@ -13,24 +13,24 @@ An agent removes a test assertion, drops an error handler and adds a package it 
 ## Install
 
 ```sh
-uv tool install diffguard
+uv tool install agentleash-cli
 # or
-pipx install diffguard
+pipx install agentleash-cli
 ```
 
-The hooks call `diffguard` by name, so it must stay on your `PATH`. A one-off `uvx` run is not enough for `diffguard init`. If your shell cannot find `diffguard` after installing, run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal.
+The hooks call `agentleash` by name, so it must stay on your `PATH`. A one-off `uvx` run is not enough for `agentleash init`. If your shell cannot find `agentleash` after installing, run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal.
 
 ## Set up a repository
 
 ```console
 $ cd your-project
-$ diffguard init
-diffguard init: /path/to/your-project (Python)
-  created   .diffguard.json
+$ agentleash init
+agentleash init: /path/to/your-project (Python)
+  created   .agentleash.json
   created   .git/hooks/pre-commit
   created   .claude/settings.json (Stop and PreToolUse hooks)
 
-To change what gets blocked, edit .diffguard.json:
+To change what gets blocked, edit .agentleash.json:
   rules          "block" stops the commit, "warn" only tells you, "off" skips
   max_lines      how many lines one commit may change
   max_new_files  how many files one commit may add
@@ -54,18 +54,18 @@ That is the whole setup. From now on:
 
 Claude Code shows you a permission prompt before it:
 
-- runs a command that sets `DIFFGUARD_ALLOW` or changes git's `core.hooksPath`
-- edits `.diffguard.json`, `.claude/settings.json`, `.claude/settings.local.json`, `.git/config` or the pre-commit hook with its file tools
+- runs a command that sets `AGENTLEASH_ALLOW` or changes git's `core.hooksPath`
+- edits `.agentleash.json`, `.claude/settings.json`, `.claude/settings.local.json`, `.git/config` or the pre-commit hook with its file tools
 
 An approval covers that one action; the next attempt asks again. Where nobody can answer, such as `claude -p`, the action is denied.
 
-<img src="https://raw.githubusercontent.com/rkeshri04/diffguard/main/assets/claude-code-prompt.png" width="555" alt="Claude Code asking for approval before Claude raises max_lines from 250 to 1000 in .diffguard.json">
+<img src="https://raw.githubusercontent.com/rkeshri04/agentleash/main/assets/claude-code-prompt.png" width="555" alt="Claude Code asking for approval before Claude raises max_lines from 250 to 1000 in .agentleash.json">
 
 `init` is safe to run again. It keeps your existing config, pre-commit hook and Claude Code settings, and reports any file it cannot change safely instead of overwriting it. Husky, `core.hooksPath` and linked worktrees are supported.
 
-**If you set up Husky or change git's hooks folder later, run `diffguard init` again.** The check stays in the old folder, which git no longer reads, so commits go unchecked without any message. In Claude Code you are warned about this at the end of a turn.
+**If you set up Husky or change git's hooks folder later, run `agentleash init` again.** The check stays in the old folder, which git no longer reads, so commits go unchecked without any message. In Claude Code you are warned about this at the end of a turn.
 
-Commit `.diffguard.json` and `.claude/settings.json` to share the setup. The pre-commit hook lives in your local clone, so unless your hooks directory is committed (as with Husky), each contributor runs `diffguard init` once.
+Commit `.agentleash.json` and `.claude/settings.json` to share the setup. The pre-commit hook lives in your local clone, so unless your hooks directory is committed (as with Husky), each contributor runs `agentleash init` once.
 
 ## Rules
 
@@ -81,7 +81,7 @@ Assertions and error handlers are detected in Python, JavaScript, TypeScript (in
 
 ## Choosing how strict each rule is
 
-Set each rule's level under `rules` in `.diffguard.json`. For example, to be told about unused packages without being stopped:
+Set each rule's level under `rules` in `.agentleash.json`. For example, to be told about unused packages without being stopped:
 
 ```json
 { "rules": { "deps": "warn" } }
@@ -97,10 +97,10 @@ Rules you leave out stay at `block`. The change applies on the next check. VS Co
 
 ## Allowing an intentional change
 
-To skip rules for one commit, name them in `DIFFGUARD_ALLOW`, as a comma-separated list or `all`:
+To skip rules for one commit, name them in `AGENTLEASH_ALLOW`, as a comma-separated list or `all`:
 
 ```sh
-DIFFGUARD_ALLOW=budget git commit -m "split the client module"
+AGENTLEASH_ALLOW=budget git commit -m "split the client module"
 ```
 
 Skipped rules are always announced with a `[BYPASSED]` line. When Claude Code runs such a command, you are asked to approve it.
@@ -109,11 +109,11 @@ Skipped rules are always announced with a `[BYPASSED]` line. When Claude Code ru
 
 | Command | Does |
 | :--- | :--- |
-| `diffguard check` | Check staged changes (same as `--staged`). |
-| `diffguard check --unstaged` | Check unstaged edits to tracked files. Untracked files are not included. |
-| `diffguard check --base BRANCH` | Check the commits since `HEAD` forked from `BRANCH`, for CI or pre-review. |
-| `diffguard init` | Set up the config and hooks. |
-| `diffguard demo` | Print a sample report. |
+| `agentleash check` | Check staged changes (same as `--staged`). |
+| `agentleash check --unstaged` | Check unstaged edits to tracked files. Untracked files are not included. |
+| `agentleash check --base BRANCH` | Check the commits since `HEAD` forked from `BRANCH`, for CI or pre-review. |
+| `agentleash init` | Set up the config and hooks. |
+| `agentleash demo` | Print a sample report. |
 
 | Exit code | Meaning |
 | :--- | :--- |
@@ -121,13 +121,13 @@ Skipped rules are always announced with a `[BYPASSED]` line. When Claude Code ru
 | `1` | A rule at `block` found a problem |
 | `2` | Git, configuration or usage error |
 
-In CI, fetch enough history to reach the merge base, then run for example `diffguard check --base origin/main`.
+In CI, fetch enough history to reach the merge base, then run for example `agentleash check --base origin/main`.
 
 Color is used only in a terminal; set `NO_COLOR` to turn it off.
 
 ## Configuration
 
-`.diffguard.json` in the repository root. Every key is optional, and these are the defaults:
+`.agentleash.json` in the repository root. Every key is optional, and these are the defaults:
 
 ```json
 {
@@ -153,9 +153,9 @@ An unknown key or a wrong type is an error, so typos do not silently fall back t
 
 ## Limits
 
-diffguard catches careless changes. It is not a security boundary.
+agentleash catches careless changes. It is not a security boundary.
 
-- The prompts catch the direct routes only. An agent with shell access can still get around them, for example by rewriting `.diffguard.json` with a shell command or hiding a command in a script.
+- The prompts catch the direct routes only. An agent with shell access can still get around them, for example by rewriting `.agentleash.json` with a shell command or hiding a command in a script.
 - The rules are line-based heuristics, not parsers. Text in multi-line strings or block comments can be read as code.
 - The rules check that something is there, not that it is any good: `assert True` can stand in for a real assertion, and an import that is never used counts as using the package.
 - Moving assertions or error handlers to another file counts as deleting them. So does moving a function or class, unless the old file imports it back. Bypass `deleted` for that commit. Renaming a whole file is fine.
@@ -163,9 +163,9 @@ diffguard catches careless changes. It is not a security boundary.
 
 ## Uninstall
 
-1. Delete the `# >>> diffguard >>>` block from your pre-commit hook.
-2. Remove the `diffguard hook` entries from `.claude/settings.json`.
-3. Delete `.diffguard.json`, then run `uv tool uninstall diffguard` or `pipx uninstall diffguard`.
+1. Delete the `# >>> agentleash >>>` block from your pre-commit hook.
+2. Remove the `agentleash hook` entries from `.claude/settings.json`.
+3. Delete `.agentleash.json`, then run `uv tool uninstall agentleash-cli` or `pipx uninstall agentleash-cli`.
 
 ## Development
 
@@ -176,8 +176,8 @@ pytest
 
 If the report format changes, regenerate the terminal image with `python3 tools/screenshots.py terminal`.
 
-[architecture.md](https://github.com/rkeshri04/diffguard/blob/main/architecture.md) explains how the code is organized.
+[architecture.md](https://github.com/rkeshri04/agentleash/blob/main/architecture.md) explains how the code is organized.
 
 ## License
 
-[MIT](https://github.com/rkeshri04/diffguard/blob/main/LICENSE)
+[MIT](https://github.com/rkeshri04/agentleash/blob/main/LICENSE)

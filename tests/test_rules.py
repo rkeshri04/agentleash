@@ -4,12 +4,12 @@ import json
 
 import pytest
 
-from diffguard.config import RULES, Config, ConfigError, load_config, parse_allow
-from diffguard.diff_parser import get_diff
-from diffguard.git import GitError
-from diffguard.manifests import declared_dependencies
-from diffguard.rules import Violation, run_rules
-from diffguard.snapshot import open_snapshot
+from agentleash.config import RULES, Config, ConfigError, load_config, parse_allow
+from agentleash.diff_parser import get_diff
+from agentleash.git import GitError
+from agentleash.manifests import declared_dependencies
+from agentleash.rules import Violation, run_rules
+from agentleash.snapshot import open_snapshot
 
 
 def check(repo, mode="staged", base=None, config=Config(), allowed=frozenset()):
@@ -585,7 +585,7 @@ def test_bypassed_rules_do_not_run(repo, value, bypassed):
 
 
 def test_unknown_bypass_name_is_an_error():
-    with pytest.raises(ConfigError, match="unknown rule in DIFFGUARD_ALLOW: budgets"):
+    with pytest.raises(ConfigError, match="unknown rule in AGENTLEASH_ALLOW: budgets"):
         parse_allow("budgets")
 
 
@@ -599,7 +599,7 @@ def test_missing_config_uses_defaults(tmp_path):
 
 
 def test_partial_config_keeps_other_defaults(tmp_path):
-    (tmp_path / ".diffguard.json").write_text('{"max_lines": 9, "ignore_deps": ["a"]}')
+    (tmp_path / ".agentleash.json").write_text('{"max_lines": 9, "ignore_deps": ["a"]}')
 
     assert load_config(tmp_path) == Config(max_lines=9, ignore_deps=("a",))
 
@@ -620,7 +620,7 @@ def test_partial_config_keeps_other_defaults(tmp_path):
     ],
 )
 def test_invalid_config(tmp_path, content, message):
-    (tmp_path / ".diffguard.json").write_bytes(content)
+    (tmp_path / ".agentleash.json").write_bytes(content)
 
     with pytest.raises(ConfigError, match=message):
         load_config(tmp_path)
@@ -641,7 +641,7 @@ def test_every_rule_blocks_by_default():
 
 
 def test_partial_rules_keep_the_other_levels(tmp_path):
-    (tmp_path / ".diffguard.json").write_text('{"rules": {"deps": "warn"}}')
+    (tmp_path / ".agentleash.json").write_text('{"rules": {"deps": "warn"}}')
 
     assert load_config(tmp_path).rules == {
         "budget": "block",
@@ -660,7 +660,7 @@ def test_partial_rules_keep_the_other_levels(tmp_path):
     ],
 )
 def test_invalid_rule_levels(tmp_path, content, message):
-    (tmp_path / ".diffguard.json").write_text(content)
+    (tmp_path / ".agentleash.json").write_text(content)
 
     with pytest.raises(ConfigError, match=message):
         load_config(tmp_path)

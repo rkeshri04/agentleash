@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
-from diffguard.snapshot import Snapshot
+from agentleash.snapshot import Snapshot
 
 
 class ManifestError(Exception):
