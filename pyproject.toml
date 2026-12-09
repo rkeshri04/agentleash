@@ -1,13 +1,15 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "diffguard"
-version = "0.1.0"
-description = "Deterministic guardrail that stops AI coding agents from shipping bloated or destructive diffs."
+version = "1.0.0"
+description = "Deterministic guardrail that stops AI coding agents like Claude code from shipping bloated or destructive diffs."
 readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]

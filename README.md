@@ -31,9 +31,9 @@ diffguard init: /path/to/your-project (Python)
   created   .claude/settings.json (Stop and PreToolUse hooks)
 
 To change what gets blocked, edit .diffguard.json:
+  rules          "block" stops the commit, "warn" only tells you, "off" skips
   max_lines      how many lines one commit may change
   max_new_files  how many files one commit may add
-  rules          "block" stops the commit, "warn" only tells you, "off" skips
 ```
 
 In a repository with at least 10 commits, `init` also shows how your recent ones compare with the line limit, so you can tell whether it suits you. It changes nothing:
@@ -177,3 +177,7 @@ pytest
 If the report format changes, regenerate the terminal image with `python3 tools/screenshots.py terminal`.
 
 [architecture.md](architecture.md) explains how the code is organized.
+
+## License
+
+[MIT](LICENSE)

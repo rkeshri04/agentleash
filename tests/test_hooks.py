@@ -921,7 +921,7 @@ def test_init_colors_only_a_terminal(project, run, monkeypatch, terminal):
     assert ("\x1b[" in out) is terminal
     plain = re.sub(r"\x1b\[[\d;]*m", "", out)
     assert "\n  created   .diffguard.json\n" in plain
-    assert "\n\nTo change what gets blocked, edit .diffguard.json:\n  max_lines  " in plain
+    assert "\n\nTo change what gets blocked, edit .diffguard.json:\n  rules  " in plain
 
 
 def test_stop_shows_warnings_without_blocking(project, hook):
