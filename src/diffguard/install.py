@@ -11,9 +11,9 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from diffguard.claude_hooks import PRE_BASH_COMMAND, STOP_COMMAND
+from diffguard.claude_hooks import PRE_BASH_COMMAND, PRE_EDIT_COMMAND, STOP_COMMAND
 from diffguard.config import CONFIG_FILE, Config, ConfigError, load_config
-from diffguard.git import GitError, run_git
+from diffguard.git import RUNS_CHECK, GitError, git_path, pre_commit_path
 from diffguard.snapshot import open_snapshot
 
 CREATED = "created"
@@ -28,7 +28,6 @@ PRE_COMMIT_BLOCK = (
     b"# <<< diffguard <<<\n"
 )
 
-_INSTALLED = re.compile(rb"^[^#\n]*\bdiffguard\s+check\b", re.MULTILINE)
 _SHELL_SHEBANG = re.compile(
     rb"#![ \t]*(?:\S*/)?(?:env[ \t]+(?:-S[ \t]+)?)?(?:ba|da|k|z|a)?sh(?:\s|$)"
 )
@@ -40,6 +39,7 @@ _STACK_MARKERS = {
 _CLAUDE_HOOKS = (
     ("Stop", STOP_COMMAND, {}, 60),
     ("PreToolUse", PRE_BASH_COMMAND, {"matcher": "Bash"}, 10),
+    ("PreToolUse", PRE_EDIT_COMMAND, {"matcher": "Edit|Write|NotebookEdit"}, 10),
 )
 
 
@@ -66,7 +66,7 @@ class _Refused(Exception):
 def init_repository(cwd: str | os.PathLike[str] | None = None) -> InitResult:
     """Set up diffguard in the repository containing cwd, keeping what exists."""
     root = open_snapshot(cwd=cwd).root
-    hook = _pre_commit_path(root)
+    hook = pre_commit_path(root)
     steps = (
         _attempt(CONFIG_FILE, lambda: _write_config(root)),
         _attempt(_display(hook, root), lambda: _install_pre_commit(root, hook)),
@@ -102,17 +102,9 @@ def _write_config(root: Path) -> tuple[str, str]:
     return CREATED, ""
 
 
-def _pre_commit_path(root: Path) -> Path:
-    hooks = root / _git_path(root, "--git-path", "hooks")
-    # Husky regenerates .husky/_, which hands over to the script one level up.
-    if hooks.name == "_" and hooks.parent.name == ".husky":
-        hooks = hooks.parent
-    return hooks / "pre-commit"
-
-
 def _install_pre_commit(root: Path, path: Path) -> tuple[str, str]:
     command = "diffguard check --staged"
-    common = root / _git_path(root, "--git-common-dir")
+    common = root / git_path(root, "--git-common-dir")
     if not _is_within(path.parent, root, common):
         raise _Refused(
             "the hooks directory is outside this repository (core.hooksPath), so "
@@ -129,7 +121,7 @@ def _install_pre_commit(root: Path, path: Path) -> tuple[str, str]:
         _make_executable(path)
         return (CREATED if existing is None else UPDATED), ""
 
-    if _INSTALLED.search(existing):
+    if RUNS_CHECK.search(existing):
         if husky or os.access(path, os.X_OK):
             return UNCHANGED, ""
         _make_executable(path)
@@ -188,7 +180,7 @@ def _merge_settings(root: Path) -> tuple[str, str]:
     if not added:
         return UNCHANGED, ""
     _write(path, _to_json(settings))
-    return (UPDATED if existed else CREATED), f"{' and '.join(added)} hooks"
+    return (UPDATED if existed else CREATED), f"{' and '.join(dict.fromkeys(added))} hooks"
 
 
 def _runs(groups: list, command: str) -> bool:
@@ -206,13 +198,6 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     if len(result) != len(pairs):
         raise _Refused("has duplicate keys, left untouched")
     return result
-
-
-def _git_path(root: Path, *query: str) -> str:
-    result = run_git(["git", "rev-parse", *query], root)
-    if result.returncode != 0:
-        raise GitError(f"git rev-parse {' '.join(query)} failed")
-    return os.fsdecode(result.stdout.rstrip(b"\r\n"))
 
 
 def _is_within(path: Path, *parents: Path) -> bool:

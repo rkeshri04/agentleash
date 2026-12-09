@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 CONFIG_FILE = ".diffguard.json"
 ALLOW_VARIABLE = "DIFFGUARD_ALLOW"
 RULES = ("budget", "deleted", "deps")
+BLOCK, WARN, OFF = LEVELS = ("block", "warn", "off")
 
 
 class ConfigError(Exception):
@@ -18,8 +19,10 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Config:
-    max_lines: int = 250
+    rules: dict[str, str] = field(default_factory=lambda: dict.fromkeys(RULES, BLOCK))
+    max_lines: int = 400
     max_new_files: int = 5
+    budget_ignore: tuple[str, ...] = ()
     ignore_deps: tuple[str, ...] = ()
 
 
@@ -47,12 +50,31 @@ def load_config(root: str | os.PathLike[str]) -> Config:
     for key in ("max_lines", "max_new_files"):
         if key in data and (type(data[key]) is not int or data[key] < 0):
             raise ConfigError(f"{key} in {CONFIG_FILE} must be a non-negative integer")
-    if "ignore_deps" in data:
-        names = data["ignore_deps"]
+    for key in ("budget_ignore", "ignore_deps"):
+        if key not in data:
+            continue
+        names = data[key]
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-            raise ConfigError(f"ignore_deps in {CONFIG_FILE} must be a list of strings")
-        data["ignore_deps"] = tuple(names)
+            raise ConfigError(f"{key} in {CONFIG_FILE} must be a list of strings")
+        data[key] = tuple(names)
+    if "rules" in data:
+        data["rules"] = _rule_levels(data["rules"])
     return Config(**data)
+
+
+def _rule_levels(value: object) -> dict[str, str]:
+    if not isinstance(value, dict):
+        raise ConfigError(f"rules in {CONFIG_FILE} must be an object")
+    for rule, level in value.items():
+        if rule not in RULES:
+            raise ConfigError(
+                f"unknown rule in {CONFIG_FILE}: {rule} (expected {', '.join(RULES)})"
+            )
+        if level not in LEVELS:
+            raise ConfigError(
+                f"rules.{rule} in {CONFIG_FILE} must be one of: {', '.join(LEVELS)}"
+            )
+    return {**Config().rules, **value}
 
 
 def parse_allow(value: str | None) -> frozenset[str]:

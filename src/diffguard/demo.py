@@ -35,7 +35,7 @@ def demo_diff() -> list[FileDiff]:
     return [
         FileDiff(
             "src/api/client.py",
-            added=_filler(1, 231),
+            added=_filler(1, 391),
             removed=[
                 DiffLine(42, "    except TimeoutError:"),
                 DiffLine(43, "        return retry(request)"),

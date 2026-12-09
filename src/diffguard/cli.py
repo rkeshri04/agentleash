@@ -11,6 +11,7 @@ from diffguard.config import ConfigError
 from diffguard.formatter import (
     format_error,
     format_init_header,
+    format_init_hint,
     format_report,
     format_step,
     use_color,
@@ -89,7 +90,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # Without help text it is left out of --help: only Claude Code calls it.
     hook = commands.add_parser("hook", allow_abbrev=False)
-    hook.add_argument("event", choices=("stop", "pre-bash"))
+    hook.add_argument("event", choices=("stop", "pre-bash", "pre-edit"))
     hook.set_defaults(run=_hook)
     return parser
 
@@ -138,6 +139,8 @@ def _init(args: argparse.Namespace) -> int:
             print(format_error(message, color=color), file=sys.stderr)
         else:
             print(format_step(step.status, step.path, step.detail))
+    if not failed:
+        print(format_init_hint())
 
     if shutil.which("diffguard") is None:
         print(
@@ -152,7 +155,12 @@ def _hook(args: argparse.Namespace) -> int:
     # These exit codes follow the Claude Code hook protocol, not check's.
     from diffguard import claude_hooks
 
-    return claude_hooks.stop() if args.event == "stop" else claude_hooks.pre_bash()
+    handlers = {
+        "stop": claude_hooks.stop,
+        "pre-bash": claude_hooks.pre_bash,
+        "pre-edit": claude_hooks.pre_edit,
+    }
+    return handlers[args.event]()
 
 
 def _demo(args: argparse.Namespace) -> int:

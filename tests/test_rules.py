@@ -32,7 +32,7 @@ def package_json(**sections) -> str:
 # budget
 
 
-@pytest.mark.parametrize(("count", "fails"), [(250, False), (251, True)])
+@pytest.mark.parametrize(("count", "fails"), [(400, False), (401, True)])
 def test_budget_line_limit_is_inclusive(repo, count, fails):
     repo.commit()
     repo.stage("big.txt", "x\n" * count)
@@ -47,8 +47,59 @@ def test_budget_counts_added_and_removed_lines(repo):
     [violation] = violations(repo, "budget", config=Config(max_lines=5))
 
     assert (violation.file, violation.line) == (None, None)
-    assert "6 lines (+3 -3)" in violation.message
+    assert "6 lines changed (+3 -3)" in violation.message
     assert "a.txt (6)" in violation.message
+
+
+@pytest.mark.parametrize(
+    ("pattern", "path", "ignored"),
+    [
+        ("*.md", "README.md", True),
+        ("*.md", "docs/guide/setup.md", True),
+        ("docs/*", "docs/guide/setup.md", True),
+        ("docs/", "docs/guide/setup.md", True),
+        ("*/fixtures/*", "tests/fixtures/data.json", True),
+        ("docs/*", "src/docs/a.py", False),
+        ("docs", "docs/a.py", False),
+        ("*.MD", "README.md", False),
+    ],
+)
+def test_budget_ignore_patterns(repo, pattern, path, ignored):
+    repo.commit()
+    repo.stage(path, "x\n" * 3)
+    config = Config(max_lines=0, max_new_files=0, budget_ignore=(pattern,))
+
+    assert bool(violations(repo, "budget", config=config)) is not ignored
+
+
+def test_budget_ignore_leaves_other_files_counted(repo):
+    repo.commit()
+    repo.stage("notes.md", "x\n" * 50)
+    repo.stage("app.py", "x = 1\n" * 6)
+    config = Config(max_lines=5, budget_ignore=("*.md",))
+
+    [violation] = violations(repo, "budget", config=config)
+
+    assert "6 lines changed" in violation.message
+    assert "notes.md" not in violation.message
+
+
+def test_budget_counts_code_renamed_into_an_ignored_folder(repo):
+    repo.commit({"app.py": "".join(f"x{n} = {n}\n" for n in range(40))})
+    repo.git("mv", "app.py", "notes.md")
+    repo.stage("notes.md", "".join(f"x{n} = {n}\n" for n in range(30)))
+    config = Config(max_lines=0, budget_ignore=("*.md",))
+
+    assert violations(repo, "budget", config=config)
+
+
+def test_budget_ignore_does_not_hide_deletions_from_other_rules(repo):
+    repo.commit({"tests/test_a.py": "def test_a():\n    assert add() == 1\n"})
+    repo.stage("tests/test_a.py", "def test_a():\n    add()\n")
+    config = Config(max_lines=0, budget_ignore=("tests/*",))
+
+    assert violations(repo, "budget", config=config) == []
+    assert violations(repo, "deleted", config=config)
 
 
 def test_budget_new_file_limit(repo):
@@ -58,7 +109,7 @@ def test_budget_new_file_limit(repo):
 
     [violation] = violations(repo, "budget")
 
-    assert "creates 6 files" in violation.message
+    assert "6 new files" in violation.message
     assert "and 3 more" in violation.message
     assert violations(repo, "budget", config=Config(max_new_files=6)) == []
 
@@ -94,7 +145,7 @@ def test_deleted_assertion(repo, name, line):
     [violation] = violations(repo, "deleted")
 
     assert (violation.file, violation.line) == (name, 2)
-    assert violation.message.startswith("1 test assertion deleted")
+    assert violation.message.startswith("removed 1 test check (")
     assert line.strip() in violation.message
 
 
@@ -115,7 +166,7 @@ def test_deleted_error_handler(repo, name, line):
 
     [violation] = violations(repo, "deleted")
 
-    assert violation.message.startswith("1 error handler deleted")
+    assert violation.message.startswith("removed 1 error handling block (")
 
 
 @pytest.mark.parametrize(
@@ -169,7 +220,7 @@ def test_net_loss_quotes_only_the_lines_that_are_gone(repo):
     [violation] = violations(repo, "deleted")
 
     assert violation.line == 3
-    assert "(2 removed, 1 added): line 3 `assert b`" in violation.message
+    assert "line 3 `assert b` (2 removed, 1 added)" in violation.message
 
 
 def test_deleting_a_whole_test_file_reports_each_kind_once(repo):
@@ -180,8 +231,8 @@ def test_deleting_a_whole_test_file_reports_each_kind_once(repo):
     messages = [v.message for v in violations(repo, "deleted")]
 
     assert len(messages) == 2
-    assert messages[0].startswith("2 test assertions deleted")
-    assert messages[1].startswith("1 top-level definition deleted: test_a (line 1)")
+    assert messages[0].startswith("removed 2 test checks (assert)")
+    assert messages[1].startswith("removed function or class: test_a (line 1)")
 
 
 # deleted: definitions
@@ -258,7 +309,7 @@ def test_unused_new_dependency(repo, manifest, content, line):
     [violation] = violations(repo, "deps")
 
     assert (violation.file, violation.line) == (manifest, line)
-    assert "is never imported" in violation.message
+    assert "but no code uses it" in violation.message
 
 
 @pytest.mark.parametrize(
@@ -542,13 +593,15 @@ def test_unknown_bypass_name_is_an_error():
 
 
 def test_missing_config_uses_defaults(tmp_path):
-    assert load_config(tmp_path) == Config(250, 5, ())
+    assert load_config(tmp_path) == Config(
+        max_lines=400, max_new_files=5, budget_ignore=(), ignore_deps=()
+    )
 
 
 def test_partial_config_keeps_other_defaults(tmp_path):
     (tmp_path / ".diffguard.json").write_text('{"max_lines": 9, "ignore_deps": ["a"]}')
 
-    assert load_config(tmp_path) == Config(9, 5, ("a",))
+    assert load_config(tmp_path) == Config(max_lines=9, ignore_deps=("a",))
 
 
 @pytest.mark.parametrize(
@@ -562,6 +615,8 @@ def test_partial_config_keeps_other_defaults(tmp_path):
         (b'{"max_new_files": -1}', "max_new_files .* non-negative integer"),
         (b'{"max_lines": true}', "max_lines .* non-negative integer"),
         (b'{"ignore_deps": "a"}', "ignore_deps .* list of strings"),
+        (b'{"budget_ignore": "a"}', "budget_ignore .* list of strings"),
+        (b'{"budget_ignore": [1]}', "budget_ignore .* list of strings"),
     ],
 )
 def test_invalid_config(tmp_path, content, message):
@@ -569,3 +624,54 @@ def test_invalid_config(tmp_path, content, message):
 
     with pytest.raises(ConfigError, match=message):
         load_config(tmp_path)
+
+
+# Rule levels
+
+
+def damaged(repo):
+    """Stage one change that every rule objects to when max_lines is 0."""
+    repo.commit({"test_a.py": "def test_a():\n    assert add() == 1\n"})
+    repo.stage("test_a.py", "def test_a():\n    add()\n")
+    repo.stage("requirements.txt", "requests\n")
+
+
+def test_every_rule_blocks_by_default():
+    assert Config().rules == {"budget": "block", "deleted": "block", "deps": "block"}
+
+
+def test_partial_rules_keep_the_other_levels(tmp_path):
+    (tmp_path / ".diffguard.json").write_text('{"rules": {"deps": "warn"}}')
+
+    assert load_config(tmp_path).rules == {
+        "budget": "block",
+        "deleted": "block",
+        "deps": "warn",
+    }
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ('{"rules": ["deps"]}', "rules .* must be an object"),
+        ('{"rules": {"dep": "warn"}}', "unknown rule .*: dep .*budget, deleted, deps"),
+        ('{"rules": {"deps": "warning"}}', "rules.deps .* block, warn, off"),
+        ('{"rules": {"deps": false}}', "rules.deps .* block, warn, off"),
+    ],
+)
+def test_invalid_rule_levels(tmp_path, content, message):
+    (tmp_path / ".diffguard.json").write_text(content)
+
+    with pytest.raises(ConfigError, match=message):
+        load_config(tmp_path)
+
+
+def test_levels_decide_what_blocks_warns_or_runs(repo):
+    damaged(repo)
+    levels = {"budget": "off", "deleted": "block", "deps": "warn"}
+
+    report = check(repo, config=Config(rules=levels, max_lines=0))
+
+    assert [v.rule for v in report.violations] == ["deleted"]
+    assert [v.rule for v in report.warnings] == ["deps"]
+    assert report.disabled == ("budget",)

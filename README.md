@@ -2,6 +2,10 @@
 
 A guardrail for AI-written diffs. It stops coding agents from shipping bloated changes, deleting tests and error handlers, or adding dependencies they never use.
 
+![A blocked git commit: diffguard reports a removed error handling block, a removed test check and an added package that no code uses](assets/blocked-commit.svg)
+
+An agent removes a test assertion, drops an error handler and adds a package it never imports, and the commit is blocked. Each finding is one line, so an agent can read it and correct itself. Run `diffguard demo` to see a sample report without touching a repository.
+
 - **Deterministic:** plain rules over `git diff`. No LLM calls, no network.
 - **Fast:** typically under 100ms. Diffs that add dependencies take a little longer, because your source is searched for imports.
 - **No dependencies:** Python 3.10+ standard library and `git`.
@@ -25,34 +29,33 @@ diffguard init: /path/to/your-project (Python)
   created   .diffguard.json
   created   .git/hooks/pre-commit
   created   .claude/settings.json (Stop and PreToolUse hooks)
+Make it stricter or looser in .diffguard.json: set a rule under "rules" to
+"block", "warn" or "off", or change "max_lines". No reinstall needed.
 ```
 
 That is the whole setup. From now on:
 
 | When | What happens |
 | :--- | :--- |
-| `git commit` | Staged changes are checked. A violation blocks the commit. |
-| Claude Code finishes a turn | All uncommitted work is checked, new files included. Claude is sent back once to fix violations; if they remain, you are warned. |
+| `git commit` | Staged changes are checked. A problem blocks the commit. |
+| Claude Code finishes a turn | All uncommitted work is checked, new files included. Claude is sent back once to fix blocking problems; if they remain, you are warned. |
 | Claude Code runs `git commit --no-verify` or `-n` | The command is blocked. |
+| Claude Code tries to weaken the checks | You are asked to approve it first (see below). |
+
+Claude Code shows you a permission prompt before it:
+
+- runs a command that sets `DIFFGUARD_ALLOW` or changes git's `core.hooksPath`
+- edits `.diffguard.json`, `.claude/settings.json`, `.claude/settings.local.json`, `.git/config` or the pre-commit hook with its file tools
+
+An approval covers that one action; the next attempt asks again. Where nobody can answer, such as `claude -p`, the action is denied.
+
+<img src="assets/claude-code-prompt.png" width="555" alt="Claude Code asking for approval before Claude raises max_lines from 250 to 1000 in .diffguard.json">
 
 `init` is safe to run again. It keeps your existing config, pre-commit hook and Claude Code settings, and reports any file it cannot change safely instead of overwriting it. Husky, `core.hooksPath` and linked worktrees are supported.
 
+**If you set up Husky or change git's hooks folder later, run `diffguard init` again.** The check stays in the old folder, which git no longer reads, so commits go unchecked without any message. In Claude Code you are warned about this at the end of a turn.
+
 Commit `.diffguard.json` and `.claude/settings.json` to share the setup. The pre-commit hook lives in your local clone, so unless your hooks directory is committed (as with Husky), each contributor runs `diffguard init` once.
-
-## What a failure looks like
-
-An agent "fixes" a test by removing the assertion, drops an error handler, and adds a package it never imports:
-
-```console
-$ git commit -m "fix timeout"
-diffguard: 3 violations in staged changes
-[deleted] client.py: 1 error handler deleted: line 4 `except TimeoutError:`
-[deleted] tests/test_client.py: 1 test assertion deleted: line 5 `assert fetch("x") is None`
-[deps] requirements.txt:1: new dependency `requests` is never imported; remove it or add the code that uses it
-Fix the violations above. If a change is intentional, ask the user to approve DIFFGUARD_ALLOW=deleted,deps
-```
-
-Each finding is one line, so an agent can read it and correct itself. Run `diffguard demo` to see a sample report without touching a repository.
 
 ## Rules
 
@@ -66,15 +69,31 @@ Binary files, minified bundles (`*.min.js`, `*.min.css`) and these lockfiles are
 
 Assertions and error handlers are detected in Python, JavaScript, TypeScript (including Vue and Svelte), Java, Kotlin, C#, PHP, Scala and Swift. Common tools that are run rather than imported, such as `pytest`, `ruff`, `eslint` or `typescript`, are not reported as unused.
 
+## Choosing how strict each rule is
+
+Set each rule's level under `rules` in `.diffguard.json`. For example, to be told about unused packages without being stopped:
+
+```json
+{ "rules": { "deps": "warn" } }
+```
+
+| Level | Effect |
+| :--- | :--- |
+| `block` | The finding stops the commit. This is the default for every rule. |
+| `warn` | The finding is shown, marked `(warning)`, and the commit goes through. |
+| `off` | The rule does not run. |
+
+Rules you leave out stay at `block`. The change applies on the next check. VS Code usually hides the output of a successful commit, so warnings are easy to miss there.
+
 ## Allowing an intentional change
 
-Name the rules to skip in `DIFFGUARD_ALLOW`, as a comma-separated list or `all`:
+To skip rules for one commit, name them in `DIFFGUARD_ALLOW`, as a comma-separated list or `all`:
 
 ```sh
 DIFFGUARD_ALLOW=budget git commit -m "split the client module"
 ```
 
-Skipped rules are always announced with a `[BYPASSED]` line.
+Skipped rules are always announced with a `[BYPASSED]` line. When Claude Code runs such a command, you are asked to approve it.
 
 ## Commands
 
@@ -88,8 +107,8 @@ Skipped rules are always announced with a `[BYPASSED]` line.
 
 | Exit code | Meaning |
 | :--- | :--- |
-| `0` | Passed, or the failing rules were bypassed |
-| `1` | Rule violation |
+| `0` | Passed, possibly with warnings, or the failing rules were bypassed |
+| `1` | A rule at `block` found a problem |
 | `2` | Git, configuration or usage error |
 
 In CI, fetch enough history to reach the merge base, then run for example `diffguard check --base origin/main`.
@@ -102,17 +121,23 @@ Color is used only in a terminal; set `NO_COLOR` to turn it off.
 
 ```json
 {
-  "max_lines": 250,
+  "rules": { "budget": "block", "deleted": "block", "deps": "block" },
+  "max_lines": 400,
   "max_new_files": 5,
+  "budget_ignore": [],
   "ignore_deps": []
 }
 ```
 
 | Key | Meaning |
 | :--- | :--- |
+| `rules` | `block`, `warn` or `off` for each rule ([above](#choosing-how-strict-each-rule-is)) |
 | `max_lines` | Most added plus removed lines in one diff |
 | `max_new_files` | Most newly created files in one diff |
+| `budget_ignore` | Files that `budget` does not count, such as `["*.md", "docs/*"]`. The other rules still check them. |
 | `ignore_deps` | Package names or globs that `deps` should skip, such as `["@acme/*"]` |
+
+In `budget_ignore`, patterns match the path from the repository root, `*` also crosses `/`, and matching is case-sensitive. So `*.md` covers every Markdown file, while `docs/*` covers only the top-level `docs` folder.
 
 An unknown key or a wrong type is an error, so typos do not silently fall back to the defaults.
 
@@ -120,7 +145,7 @@ An unknown key or a wrong type is an error, so typos do not silently fall back t
 
 diffguard catches careless changes. It is not a security boundary.
 
-- An agent with shell access can get around it, for example by setting `DIFFGUARD_ALLOW`, editing `.diffguard.json` or changing git's hooks path.
+- The prompts catch the direct routes only. An agent with shell access can still get around them, for example by rewriting `.diffguard.json` with a shell command or hiding a command in a script.
 - The rules are line-based heuristics, not parsers. Text in multi-line strings or block comments can be read as code.
 - Moving code to another file counts as deleting it; bypass `deleted` for that commit.
 - Imports in notebooks are not seen, and compiled `requirements.txt` files get their transitive packages flagged. Use `ignore_deps` where needed.
@@ -137,5 +162,7 @@ diffguard catches careless changes. It is not a security boundary.
 pip install -e ".[dev]"
 pytest
 ```
+
+If the report format changes, regenerate the terminal image with `python3 tools/screenshots.py terminal`.
 
 [architecture.md](architecture.md) explains how the code is organized.

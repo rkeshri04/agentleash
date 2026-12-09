@@ -19,7 +19,8 @@ diffguard check            diffguard hook stop
 
 - **Diff parser.** Turns `git diff -U0` into added and removed lines per file. Lockfiles, minified bundles and binaries are left out here, so no rule sees them.
 - **Rules.** Each rule takes the parsed diff and returns violations. `budget` and `deleted` need nothing else. `deps` also reads manifests and searches the source for imports, through a snapshot that matches what was diffed: the index for staged changes, `HEAD` for a branch comparison, otherwise the working tree.
-- **Output.** `check` exits `0` (pass), `1` (violation) or `2` (git or config error). The Claude Code hooks use Claude Code's exit codes instead, where `2` means block.
+- **Guards.** Before Claude Code runs a command or edits a file, `claude_hooks` blocks commits that skip git hooks, and asks the user about actions that would weaken the checks. No diff is involved.
+- **Output.** Each rule is set to `block`, `warn` or `off`. `check` exits `0` (pass, warnings included), `1` (a blocking problem) or `2` (git or config error). The Claude Code hooks use Claude Code's exit codes instead, where `2` means block.
 
 ## Source layout
 
@@ -34,7 +35,7 @@ All code is in `src/diffguard/`.
 | `manifests.py` | Parse `package.json`, `requirements*.txt` and `pyproject.toml`, and find imports |
 | `config.py` | `.diffguard.json` and `DIFFGUARD_ALLOW` |
 | `formatter.py` | Render reports and errors as text |
-| `git.py` | Run git commands |
+| `git.py` | Run git commands, and locate and inspect the pre-commit hook |
 | `install.py` | `diffguard init`: write the config and install the hooks |
 | `claude_hooks.py` | Respond when Claude Code calls a hook |
 | `demo.py` | Sample report for `diffguard demo`, produced by the real rules |
@@ -46,6 +47,8 @@ All code is in `src/diffguard/`.
 - **Checking is read-only.** Repository code is never executed, and your files and staged changes are never modified. To include untracked files, the Stop hook works on a temporary copy of the git index.
 - **`init` does not destroy.** Existing hooks and settings are kept. A file that cannot be changed safely is left alone and reported.
 - **Diff content is untrusted.** Control characters are escaped before printing, so a file cannot forge report lines or send terminal codes.
+- **The user decides on exceptions.** Weakening the checks needs the user's approval, one action at a time. This catches direct attempts and is not a sandbox.
+- **No silent gaps.** If a repository is set up but commits would not run the check, the Stop hook tells the user.
 - **Errors are not violations.** A git or config problem is reported as such, and never blocks Claude Code from finishing a turn.
 - **Startup time matters.** Modules that `check` does not need are imported only by the command that uses them.
 

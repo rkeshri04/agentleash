@@ -73,26 +73,30 @@ def test_violation_report(project, run):
 
     assert (code, err) == (1, "")
     assert out.splitlines() == [
-        "diffguard: 1 violation in staged changes",
-        "[deleted] test_app.py: 1 test assertion deleted: "
+        "diffguard: blocked, 1 problem in staged changes",
+        "[deleted] test_app.py: removed 1 test check (assert): "
         "line 3 `assert total == 3`",
-        "Fix the violations above. If a change is intentional, "
-        "ask the user to approve DIFFGUARD_ALLOW=deleted",
+        "Fix it, or if this is intended:",
+        "  this commit only:  DIFFGUARD_ALLOW=deleted git commit",
+        '  this project:      set "deleted" to "warn" or "off" under "rules" '
+        "in .diffguard.json",
+        "Agents: ask the user before doing either.",
     ]
 
 
 def test_realistic_agent_diff_trips_every_rule(project, run):
     project.stage("test_app.py", TEST_AFTER)
-    project.stage("helpers.py", "value = 1\n" * 300)
+    project.stage("helpers.py", "value = 1\n" * 500)
     project.stage("requirements.txt", "requests==2.32.0\n")
 
     code, out, _ = run("check", "--staged")
 
     assert code == 1
-    assert "3 violations in staged changes" in out
-    assert "\n[budget] diff changes 302 lines" in out
+    assert "blocked, 3 problems in staged changes" in out
+    assert 'set "budget", "deleted" and "deps" to "warn"' in out
+    assert "\n[budget] 502 lines changed" in out
     assert "\n[deleted] test_app.py: " in out
-    assert "\n[deps] requirements.txt:1: new dependency `requests`" in out
+    assert "\n[deps] requirements.txt:1: added package `requests`" in out
     assert "DIFFGUARD_ALLOW=budget,deleted,deps" in out
 
 
@@ -164,7 +168,8 @@ def test_advice_keeps_rules_that_are_already_bypassed(project, run, monkeypatch)
     code, out, _ = run("check")
 
     assert code == 1
-    assert out.rstrip().endswith("DIFFGUARD_ALLOW=deleted,deps")
+    assert "DIFFGUARD_ALLOW=deleted,deps git commit\n" in out
+    assert 'set "deleted" to' in out
 
 
 # check: errors
@@ -245,7 +250,7 @@ def test_demo_shows_every_rule_without_needing_a_repository(
     assert {v.rule for v in demo_report().violations} == set(RULES)
     for rule in RULES:
         assert f"\n[{rule}] " in out
-    assert "[deps] package.json:4: new dependency `dayjs`" in out
+    assert "[deps] package.json:4: added package `dayjs`" in out
 
 
 # formatter
@@ -307,3 +312,54 @@ def test_exit_code_survives_an_unencodable_terminal(repo):
 
     assert (result.returncode, result.stderr) == (1, b"")
     assert rb'assert name == "\xe9"' in result.stdout
+
+
+# check: rule levels
+
+
+def test_warnings_are_shown_without_failing(project, run):
+    project.write(".diffguard.json", '{"rules": {"deleted": "warn"}}')
+    project.stage("test_app.py", TEST_AFTER)
+
+    code, out, _ = run("check")
+
+    assert code == 0
+    assert out.splitlines() == [
+        "diffguard: passed with 1 warning, 1 file (+0 -1) in staged changes",
+        "[deleted] (warning) test_app.py: removed 1 test check (assert): "
+        "line 3 `assert total == 3`",
+    ]
+
+
+def test_warnings_are_listed_but_not_offered_for_bypass(project, run):
+    project.write(".diffguard.json", '{"rules": {"deps": "warn"}}')
+    project.stage("test_app.py", TEST_AFTER)
+    project.stage("requirements.txt", "requests\n")
+
+    code, out, _ = run("check")
+
+    assert code == 1
+    assert "blocked, 1 problem in" in out
+    assert "[deps] (warning) requirements.txt:1:" in out
+    assert "DIFFGUARD_ALLOW=deleted git commit" in out
+
+
+def test_a_rule_that_is_off_says_nothing(project, run):
+    project.write(".diffguard.json", '{"rules": {"deleted": "off"}}')
+    project.stage("test_app.py", TEST_AFTER)
+
+    code, out, _ = run("check")
+
+    assert (code, out) == (0, "diffguard: passed, 1 file (+0 -1) in staged changes\n")
+
+
+def test_all_rules_off_is_not_reported_as_a_pass(project, run):
+    project.write(
+        ".diffguard.json",
+        '{"rules": {"budget": "off", "deleted": "off", "deps": "off"}}',
+    )
+
+    code, out, _ = run("check")
+
+    assert code == 0
+    assert out == "diffguard: every rule is off or bypassed, nothing was checked\n"

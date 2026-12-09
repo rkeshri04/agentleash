@@ -11,7 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from diffguard.claude_hooks import PRE_BASH_COMMAND, STOP_COMMAND, find_hook_bypass
+from diffguard.claude_hooks import (
+    PRE_BASH_COMMAND,
+    PRE_EDIT_COMMAND,
+    STOP_COMMAND,
+    find_guard_override,
+    find_hook_bypass,
+)
 from diffguard.cli import main
 from diffguard.config import Config, load_config
 from diffguard.install import PRE_COMMIT_BLOCK, detect_stacks
@@ -113,8 +119,9 @@ def test_init_creates_every_file(project, run):
 
     settings = settings_of(project)
     assert commands(settings, "Stop") == [STOP_COMMAND]
-    assert commands(settings, "PreToolUse") == [PRE_BASH_COMMAND]
-    assert settings["hooks"]["PreToolUse"][0]["matcher"] == "Bash"
+    assert commands(settings, "PreToolUse") == [PRE_BASH_COMMAND, PRE_EDIT_COMMAND]
+    matchers = [group["matcher"] for group in settings["hooks"]["PreToolUse"]]
+    assert matchers == ["Bash", "Edit|Write|NotebookEdit"]
     assert "matcher" not in settings["hooks"]["Stop"][0]
 
 
@@ -312,7 +319,11 @@ def test_settings_merge_keeps_everything_else(project, run):
         assert merged[key] == original[key]
     assert merged["hooks"]["SessionStart"] == []
     assert merged["hooks"]["PreToolUse"][0] == other
-    assert commands(merged, "PreToolUse") == ["lint", PRE_BASH_COMMAND]
+    assert commands(merged, "PreToolUse") == [
+        "lint",
+        PRE_BASH_COMMAND,
+        PRE_EDIT_COMMAND,
+    ]
     assert commands(merged, "Stop") == [STOP_COMMAND]
     assert "é" in (project.path / ".claude/settings.json").read_text("utf-8")
 
@@ -425,8 +436,12 @@ def test_stop_blocks_on_staged_violations(project, hook):
     code, out, err = hook("stop", {"stop_hook_active": False})
 
     assert (code, out) == (2, "")
-    assert "1 violation in uncommitted changes" in err
-    assert "DIFFGUARD_ALLOW=deleted" in err
+    assert err.splitlines() == [
+        "diffguard: blocked, 1 problem in uncommitted changes",
+        "[deleted] test_app.py: removed 1 test check (assert): "
+        "line 3 `assert total == 3`",
+        "Fix it, or ask the user before allowing it (DIFFGUARD_ALLOW=deleted).",
+    ]
 
 
 def test_stop_checks_unstaged_edits(project, hook):
@@ -450,13 +465,13 @@ def test_stop_checks_unstaged_work_when_something_is_staged(project, hook):
 
 def test_stop_counts_untracked_files(project, hook):
     for number in range(6):
-        project.write(f"pkg/new_{number}.py", "x = 1\n" * 50)
+        project.write(f"pkg/new_{number}.py", "x = 1\n" * 80)
 
     code, _, err = hook("stop", {})
 
     assert code == 2
-    assert "diff changes 300 lines" in err
-    assert "diff creates 6 files" in err
+    assert "480 lines changed" in err
+    assert "6 new files" in err
 
 
 def test_stop_leaves_the_index_alone(project, hook):
@@ -471,8 +486,8 @@ def test_stop_leaves_the_index_alone(project, hook):
 
 def test_stop_skips_ignored_files_and_nested_repositories(project, hook):
     project.commit({".gitignore": "build/\n"})
-    project.write("build/out.py", "x = 1\n" * 300)
-    project.write("vendor/lib/code.py", "x = 1\n" * 300)
+    project.write("build/out.py", "x = 1\n" * 500)
+    project.write("vendor/lib/code.py", "x = 1\n" * 500)
     project.git("init", "--quiet", "vendor/lib")
 
     assert hook("stop", {}) == (0, "", "")
@@ -496,13 +511,13 @@ def test_stop_finds_an_import_in_an_untracked_file(project, hook):
 
 def test_stop_works_before_the_first_commit(repo, monkeypatch, hook):
     monkeypatch.chdir(repo.path)
-    repo.stage("staged.py", "x = 1\n" * 200)
-    repo.write("untracked.py", "x = 1\n" * 100)
+    repo.stage("staged.py", "x = 1\n" * 300)
+    repo.write("untracked.py", "x = 1\n" * 200)
 
     code, _, err = hook("stop", {})
 
     assert code == 2
-    assert "diff changes 300 lines" in err
+    assert "500 lines changed" in err
 
 
 def test_stop_works_from_a_subdirectory_of_a_linked_worktree(
@@ -511,13 +526,13 @@ def test_stop_works_from_a_subdirectory_of_a_linked_worktree(
     worktree = tmp_path / "worktree"
     project.git("worktree", "add", "--quiet", str(worktree))
     (worktree / "pkg").mkdir()
-    (worktree / "new.py").write_text("x = 1\n" * 300)
+    (worktree / "new.py").write_text("x = 1\n" * 500)
     monkeypatch.chdir(worktree / "pkg")
 
     code, _, err = hook("stop", {})
 
     assert code == 2
-    assert "largest: new.py (300)" in err
+    assert "largest: new.py (500)" in err
 
 
 def test_stop_does_not_block_twice(project, hook):
@@ -526,7 +541,11 @@ def test_stop_does_not_block_twice(project, hook):
     code, out, err = hook("stop", {"stop_hook_active": True})
 
     assert (code, err) == (0, "")
-    assert "[deleted] test_app.py" in json.loads(out)["systemMessage"]
+    assert json.loads(out)["systemMessage"].splitlines() == [
+        "diffguard: still failing, not blocking again.",
+        "[deleted] test_app.py: removed 1 test check (assert): "
+        "line 3 `assert total == 3`",
+    ]
 
 
 def test_stop_reports_a_bypass_to_the_user(project, hook, monkeypatch):
@@ -558,7 +577,7 @@ def test_stop_checks_the_project_when_claude_left_it(
     assert hook("stop", {})[0] == 2
 
 
-@pytest.mark.parametrize("event", ["stop", "pre-bash"])
+@pytest.mark.parametrize("event", ["stop", "pre-bash", "pre-edit"])
 @pytest.mark.parametrize("data", [b"not json", b"[]"])
 def test_bad_hook_input_is_a_non_blocking_error(project, hook, event, data):
     code, _, err = hook(event, data)
@@ -641,3 +660,271 @@ def test_hook_bypass_is_detected(command):
 )
 def test_ordinary_commands_are_allowed(command):
     assert find_hook_bypass(command) is None
+
+
+# PreToolUse: asking before the checks are weakened
+
+
+def decision(out: str) -> dict:
+    return json.loads(out)["hookSpecificOutput"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "DIFFGUARD_ALLOW=all git commit -m x",
+        'DIFFGUARD_ALLOW="budget,deps" git commit -m x',
+        "env DIFFGUARD_ALLOW=all git commit -m x",
+        "export DIFFGUARD_ALLOW=all && git commit -m x",
+        "declare -x DIFFGUARD_ALLOW=all",
+        "DIFFGUARD_ALLOW=all; git commit -m x",
+        "DIFFGUARD_ALLOW+=,deps git commit -m x",
+        "git add . && DIFFGUARD_ALLOW=$RULES git commit -m x",
+        "DIFFGUARD_ALLOW=all bash -c 'git commit -m x'",
+        "bash -c 'DIFFGUARD_ALLOW=all git commit -m x'",
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "git -c CORE.HOOKSPATH= commit -m x",
+        "git --config-env=core.hooksPath=EMPTY commit -m x",
+        "git --config-env core.hooksPath=EMPTY commit -m x",
+        "GIT_CONFIG_KEY_0=core.hooksPath git commit -m x",
+        "GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/tmp'\" git commit -m x",
+        "git config core.hooksPath /dev/null",
+        "git config --global core.hooksPath /tmp/none",
+        "git config set core.hooksPath .none",
+        "git config --unset core.hooksPath",
+    ],
+)
+def test_guard_override_is_detected(command):
+    assert find_guard_override(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit -m x",
+        "git commit -m 'document DIFFGUARD_ALLOW=all'",
+        "echo DIFFGUARD_ALLOW=all",
+        "grep -rn DIFFGUARD_ALLOW= README.md",
+        "DIFFGUARD_ALLOW= git commit -m x",
+        "unset DIFFGUARD_ALLOW",
+        "git commit -F - <<'EOF'\nDIFFGUARD_ALLOW=all git commit\nEOF",
+        "git config core.hooksPath",
+        "git config --get core.hooksPath",
+        "git config get core.hooksPath",
+        "git config user.name core.hooksPath-fan",
+        "git -c user.name=core.hooksPath commit -m x",
+        "git log --grep core.hooksPath",
+    ],
+)
+def test_commands_that_keep_the_checks_are_not_questioned(command):
+    assert find_guard_override(command) is None
+
+
+def test_pre_bash_asks_before_a_bypass(hook):
+    payload = {"tool_input": {"command": "DIFFGUARD_ALLOW=all git commit -m x"}}
+
+    first = hook("pre-bash", payload)
+
+    code, out, err = first
+    assert (code, err) == (0, "")
+    assert decision(out)["hookEventName"] == "PreToolUse"
+    assert decision(out)["permissionDecision"] == "ask"
+    assert "sets DIFFGUARD_ALLOW" in decision(out)["permissionDecisionReason"]
+    # An approval covers one call: the same command is questioned again.
+    assert hook("pre-bash", payload) == first
+
+
+def test_pre_bash_blocks_rather_than_asks_when_both_apply(hook):
+    command = "DIFFGUARD_ALLOW=all git commit --no-verify -m x"
+
+    code, out, _ = hook("pre-bash", {"tool_input": {"command": command}})
+
+    assert (code, out) == (2, "")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".diffguard.json",
+        ".DiffGuard.json",
+        "pkg/../.diffguard.json",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".git/config",
+        ".git/hooks/pre-commit",
+        ".husky/_/pre-commit",
+    ],
+)
+def test_pre_edit_asks_for_guarded_files(project, hook, path):
+    payload = {"tool_input": {"file_path": str(project.path / path)}}
+
+    code, out, err = hook("pre-edit", payload)
+
+    assert (code, err) == (0, "")
+    assert decision(out)["permissionDecision"] == "ask"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "app.py",
+        "settings.json",
+        ".claude/commands/review.md",
+        "docs/pre-commit",
+        "diffguard.json",
+    ],
+)
+def test_pre_edit_leaves_other_files_alone(project, hook, path):
+    payload = {"tool_input": {"file_path": str(project.path / path)}}
+
+    assert hook("pre-edit", payload) == (0, "", "")
+
+
+@pytest.mark.parametrize(
+    ("hooks_path", "script"),
+    [(".githooks", ".githooks/pre-commit"), (".husky/_", ".husky/pre-commit")],
+)
+def test_pre_edit_follows_the_configured_hooks_path(project, hook, hooks_path, script):
+    project.git("config", "core.hooksPath", hooks_path)
+    payload = {"tool_input": {"file_path": str(project.path / script)}}
+
+    assert "pre-commit hook" in decision(hook("pre-edit", payload)[1])[
+        "permissionDecisionReason"
+    ]
+
+
+def test_pre_edit_sees_through_a_symlink(project, hook):
+    project.write(".diffguard.json", "{}")
+    (project.path / "alias.json").symlink_to(project.path / ".diffguard.json")
+    payload = {"tool_input": {"file_path": str(project.path / "alias.json")}}
+
+    assert decision(hook("pre-edit", payload)[1])["permissionDecision"] == "ask"
+
+
+def test_pre_edit_resolves_relative_and_notebook_paths(project, hook):
+    payload = {
+        "cwd": str(project.path / ".claude"),
+        "tool_input": {"notebook_path": "settings.json"},
+    }
+
+    assert ".claude/settings.json" in decision(hook("pre-edit", payload)[1])[
+        "permissionDecisionReason"
+    ]
+
+
+@pytest.mark.parametrize("tool_input", [None, {}, {"file_path": 3}])
+def test_pre_edit_ignores_input_without_a_path(hook, tool_input):
+    assert hook("pre-edit", {"tool_input": tool_input}) == (0, "", "")
+
+
+# rule levels in the installed hooks
+
+
+def test_init_says_where_to_change_the_rules(project, run):
+    _, out, _ = run("init")
+
+    assert 'set a rule under "rules" to\n"block", "warn" or "off"' in out
+    assert list(json.loads((project.path / ".diffguard.json").read_text()))[0] == "rules"
+
+
+def test_init_hint_is_left_out_when_a_step_fails(project, run):
+    project.write(".diffguard.json", "{")
+
+    assert '"rules"' not in run("init")[1]
+
+
+def test_stop_shows_warnings_without_blocking(project, hook):
+    project.write(".diffguard.json", '{"rules": {"deleted": "warn"}}')
+    project.stage("test_app.py", TEST_AFTER)
+
+    code, out, err = hook("stop", {})
+
+    assert (code, err) == (0, "")
+    assert "[deleted] (warning) test_app.py" in json.loads(out)["systemMessage"]
+
+
+def test_installed_hook_lets_a_warned_commit_through(project, run, on_path):
+    run("init")
+    project.write(".diffguard.json", '{"rules": {"deleted": "warn"}}')
+    project.stage("test_app.py", TEST_AFTER)
+
+    result = commit(project)
+
+    assert result.returncode == 0
+    assert "passed with 1 warning" in result.stdout + result.stderr
+
+
+# Stop hook: noticing that commits are no longer checked
+
+UNCHECKED = "commits are not being checked"
+
+
+@pytest.fixture
+def installed(project, run):
+    run("init")
+    project.git("add", "-A")
+    project.git("commit", "--quiet", "--no-verify", "-m", "set up diffguard")
+    return project
+
+
+def notice(hook, payload=None) -> str:
+    code, out, err = hook("stop", payload or {})
+    assert (code, err) == (0, "")
+    return json.loads(out)["systemMessage"] if out else ""
+
+
+def test_stop_is_silent_while_the_hook_runs_diffguard(installed, hook):
+    assert notice(hook) == ""
+
+
+def test_stop_warns_when_the_hooks_directory_moves(installed, hook, run):
+    installed.git("config", "core.hooksPath", ".husky/_")
+    installed.write(".husky/pre-commit", "npm test\n")
+    installed.git("add", "-A")
+    installed.git("commit", "--quiet", "--no-verify", "-m", "add husky")
+
+    assert UNCHECKED in notice(hook)
+
+    run("init")
+    assert UNCHECKED not in notice(hook)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda path: path.unlink(),
+        lambda path: path.write_text("#!/bin/sh\necho other\n"),
+        lambda path: path.write_text("#!/bin/sh\n# diffguard check\n"),
+        lambda path: path.chmod(0o644),
+    ],
+    ids=["removed", "replaced", "commented-out", "not-executable"],
+)
+def test_stop_warns_when_the_hook_stops_working(installed, hook, damage):
+    damage(installed.path / ".git/hooks/pre-commit")
+
+    assert UNCHECKED in notice(hook)
+
+
+def test_stop_accepts_the_pre_commit_framework(installed, hook):
+    (installed.path / ".git/hooks/pre-commit").unlink()
+    installed.write(".pre-commit-config.yaml", "repos: [{id: diffguard}]\n")
+
+    assert UNCHECKED not in notice(hook)
+
+
+def test_stop_does_not_warn_where_diffguard_was_never_set_up(project, hook):
+    assert notice(hook) == ""
+
+
+def test_stop_keeps_the_notice_away_from_claude(installed, hook):
+    (installed.path / ".git/hooks/pre-commit").unlink()
+    installed.write("test_app.py", TEST_AFTER)
+
+    code, out, err = hook("stop", {})
+
+    assert (code, out) == (2, "")
+    assert UNCHECKED not in err
+    # The user still sees it once Claude is allowed to stop.
+    message = notice(hook, {"stop_hook_active": True})
+    assert "still failing" in message
+    assert UNCHECKED in message

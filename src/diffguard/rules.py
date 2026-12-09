@@ -7,8 +7,17 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 
-from diffguard.config import ALLOW_VARIABLE, RULES, Config, load_config, parse_allow
+from diffguard.config import (
+    ALLOW_VARIABLE,
+    OFF,
+    RULES,
+    WARN,
+    Config,
+    load_config,
+    parse_allow,
+)
 from diffguard.diff_parser import DiffLine, FileDiff, get_diff
 from diffguard.manifests import (
     Ecosystem,
@@ -39,8 +48,10 @@ class Violation:
 
 @dataclass(frozen=True, slots=True)
 class Report:
-    violations: tuple[Violation, ...]
-    bypassed: tuple[str, ...]  # Rules that were not run.
+    violations: tuple[Violation, ...]  # Only these fail the check.
+    bypassed: tuple[str, ...]  # Rules skipped by DIFFGUARD_ALLOW.
+    warnings: tuple[Violation, ...] = ()
+    disabled: tuple[str, ...] = ()  # Rules the config turns off.
 
 
 def run_rules(
@@ -49,14 +60,24 @@ def run_rules(
     config: Config = Config(),
     allowed: frozenset[str] = frozenset(),
 ) -> Report:
-    """Run every rule that is not bypassed and collect the violations."""
+    """Run every rule that is on and not bypassed, and sort what they find."""
     checks = {
         "budget": lambda: check_budget(files, config),
         "deleted": lambda: check_deleted(files),
         "deps": lambda: check_deps(files, snapshot, config),
     }
-    violations = [v for rule in RULES if rule not in allowed for v in checks[rule]()]
-    return Report(tuple(violations), tuple(r for r in RULES if r in allowed))
+    violations: list[Violation] = []
+    warnings: list[Violation] = []
+    for rule in RULES:
+        level = config.rules[rule]
+        if rule not in allowed and level != OFF:
+            (warnings if level == WARN else violations).extend(checks[rule]())
+    return Report(
+        tuple(violations),
+        tuple(r for r in RULES if r in allowed),
+        tuple(warnings),
+        tuple(r for r in RULES if config.rules[r] == OFF),
+    )
 
 
 def check_repository(
@@ -78,6 +99,7 @@ def check_repository(
 
 def check_budget(files: Sequence[FileDiff], config: Config) -> list[Violation]:
     """Cap the number of changed lines and of newly created files."""
+    files = [f for f in files if not _outside_budget(f, config.budget_ignore)]
     violations = []
     added = sum(len(f.added) for f in files)
     removed = sum(len(f.removed) for f in files)
@@ -92,8 +114,8 @@ def check_budget(files: Sequence[FileDiff], config: Config) -> list[Violation]:
                 "budget",
                 None,
                 None,
-                f"diff changes {added + removed} lines (+{added} -{removed}), "
-                f"over max_lines={config.max_lines}; largest: {largest}",
+                f"{added + removed} lines changed (+{added} -{removed}), "
+                f"limit is {config.max_lines} (max_lines); largest: {largest}",
             )
         )
 
@@ -104,11 +126,24 @@ def check_budget(files: Sequence[FileDiff], config: Config) -> list[Violation]:
                 "budget",
                 None,
                 None,
-                f"diff creates {len(new)} files, over "
-                f"max_new_files={config.max_new_files}: {_listing(new)}",
+                f"{len(new)} new files, limit is {config.max_new_files} "
+                f"(max_new_files): {_listing(new)}",
             )
         )
     return violations
+
+
+def _outside_budget(file: FileDiff, patterns: Sequence[str]) -> bool:
+    # Both ends of a rename must match, so that moving code into an ignored folder
+    # does not hide edits made to it on the way.
+    return all(
+        any(
+            # "*" also crosses "/", and "docs/" is read as everything under docs.
+            fnmatchcase(path, f"{pattern}*" if pattern.endswith("/") else pattern)
+            for pattern in patterns
+        )
+        for path in (file.path, file.old_path or file.path)
+    )
 
 
 # deleted
@@ -150,11 +185,17 @@ def check_deleted(files: Sequence[FileDiff]) -> list[Violation]:
     violations = []
     for file in files:
         old_path = file.old_path or file.path
-        for label, find in (
-            ("test assertion", _assertion_pattern),
-            ("error handler", _handler_pattern),
+        python = old_path.endswith(_PYTHON_SUFFIXES)
+        for label, keyword, find in (
+            ("test check", "assert" if python else "assert/expect", _assertion_pattern),
+            (
+                "error handling block",
+                "except" if python else "catch",
+                _handler_pattern,
+            ),
         ):
-            if violation := _net_removal(file, label, find(old_path), find(file.path)):
+            old, new = find(old_path), find(file.path)
+            if violation := _net_removal(file, label, keyword, old, new):
                 violations.append(violation)
         if violation := _removed_definitions(file):
             violations.append(violation)
@@ -189,6 +230,7 @@ def _code(line: str, path: str) -> str:
 def _net_removal(
     file: FileDiff,
     label: str,
+    keyword: str,
     old_pattern: re.Pattern[str] | None,
     new_pattern: re.Pattern[str] | None,
 ) -> Violation | None:
@@ -224,7 +266,7 @@ def _net_removal(
         "deleted",
         file.path,
         gone[0].number,
-        f"{_plural(lost, label)} deleted{replaced}: {examples}",
+        f"removed {_plural(lost, label)} ({keyword}): {examples}{replaced}",
     )
 
 
@@ -250,11 +292,15 @@ def _removed_definitions(file: FileDiff) -> Violation | None:
         return None
 
     examples = _listing([f"{name} (line {number})" for name, number in removed.items()])
+    if old_path.endswith(_PYTHON_SUFFIXES):
+        kind = "function or class" if len(removed) == 1 else "functions or classes"
+    else:
+        kind = "export" if len(removed) == 1 else "exports"
     return Violation(
         "deleted",
         file.path,
         next(iter(removed.values())),
-        f"{_plural(len(removed), 'top-level definition')} deleted: {examples}",
+        f"removed {kind}: {examples}",
     )
 
 
@@ -311,8 +357,7 @@ def check_deps(
                 "deps",
                 file.path,
                 _declaring_line(file, name),
-                f"new dependency `{name}` is never imported; "
-                "remove it or add the code that uses it",
+                f"added package `{name}`, but no code uses it",
             )
             for file, name in entries
             if name in unused

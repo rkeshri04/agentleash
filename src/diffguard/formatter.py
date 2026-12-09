@@ -6,7 +6,7 @@ import os
 from collections.abc import Sequence
 from typing import TextIO
 
-from diffguard.config import ALLOW_VARIABLE, RULES
+from diffguard.config import ALLOW_VARIABLE, CONFIG_FILE, RULES
 from diffguard.diff_parser import FileDiff
 from diffguard.rules import Report, Violation
 
@@ -25,7 +25,12 @@ def use_color(stream: TextIO) -> bool:
 
 
 def format_report(
-    report: Report, files: Sequence[FileDiff], source: str, *, color: bool = False
+    report: Report,
+    files: Sequence[FileDiff],
+    source: str,
+    *,
+    color: bool = False,
+    for_agent: bool = False,
 ) -> str:
     """Render a report, where source names what was compared."""
     source = _printable(source)
@@ -36,17 +41,29 @@ def format_report(
         lines.append(f"{tag} {names}: not checked ({ALLOW_VARIABLE})")
 
     if report.violations:
-        count = len(report.violations)
-        noun = "violation" if count == 1 else "violations"
-        headline = _paint(f"diffguard: {count} {noun}", _RED, color)
+        count = _count(len(report.violations), "problem")
+        headline = _paint(f"diffguard: blocked, {count}", _RED, color)
         lines.append(f"{headline} in {source}")
-        lines += [_violation(v, color) for v in report.violations]
-        lines.append(_paint(_advice(report), _DIM, color))
+        lines.append(format_findings(report, color=color))
+        lines.append(_paint(_advice(report, for_agent), _DIM, color))
     elif len(report.bypassed) == len(RULES):
         lines.append("diffguard: every rule is bypassed, nothing was checked")
+    elif set(report.bypassed) | set(report.disabled) == set(RULES):
+        lines.append("diffguard: every rule is off or bypassed, nothing was checked")
     else:
-        passed = _paint("diffguard: passed", _GREEN, color)
+        warned = len(report.warnings)
+        extra = f" with {_count(warned, 'warning')}" if warned else ""
+        passed = _paint(f"diffguard: passed{extra}", _YELLOW if warned else _GREEN, color)
         lines.append(f"{passed}, {_summary(files, source)}")
+        if warned:
+            lines.append(format_findings(report, color=color))
+    return "\n".join(lines)
+
+
+def format_findings(report: Report, *, color: bool = False) -> str:
+    """Render one line for each problem, then one for each warning."""
+    lines = [_violation(v, color) for v in report.violations]
+    lines += [_violation(v, color, warning=True) for v in report.warnings]
     return "\n".join(lines)
 
 
@@ -67,8 +84,18 @@ def format_step(status: str, path: str, detail: str = "") -> str:
     return f"{line} ({_printable(detail)})" if detail else line
 
 
-def _violation(violation: Violation, color: bool) -> str:
-    line = _paint(f"[{violation.rule}]", _RED, color)
+def format_init_hint() -> str:
+    """Render where to change what init set up."""
+    return (
+        f'Make it stricter or looser in {CONFIG_FILE}: set a rule under "rules" to\n'
+        '"block", "warn" or "off", or change "max_lines". No reinstall needed.'
+    )
+
+
+def _violation(violation: Violation, color: bool, *, warning: bool = False) -> str:
+    line = _paint(f"[{violation.rule}]", _YELLOW if warning else _RED, color)
+    if warning:
+        line += " (warning)"
     if violation.file is not None:
         location = _printable(violation.file)
         # Deleted lines are numbered in the old file, so "path:line" would point
@@ -79,13 +106,25 @@ def _violation(violation: Violation, color: bool) -> str:
     return f"{line} {_printable(violation.message)}"
 
 
-def _advice(report: Report) -> str:
+def _advice(report: Report, for_agent: bool) -> str:
     # Keep rules that are already bypassed, so that copying the value works.
     failed = {v.rule for v in report.violations}
     allow = ",".join(r for r in RULES if r in failed or r in report.bypassed)
-    return (
-        "Fix the violations above. If a change is intentional, "
-        f"ask the user to approve {ALLOW_VARIABLE}={allow}"
+    quoted = [f'"{r}"' for r in RULES if r in failed]
+    names = " and ".join(filter(None, [", ".join(quoted[:-1]), quoted[-1]]))
+    it = "it" if len(report.violations) == 1 else "them"
+    # An agent that is sent back is not committing yet, and only needs to know
+    # not to allow anything on its own.
+    if for_agent:
+        return f"Fix {it}, or ask the user before allowing {it} ({ALLOW_VARIABLE}={allow})."
+    return "\n".join(
+        (
+            f"Fix {it}, or if this is intended:",
+            f"  this commit only:  {ALLOW_VARIABLE}={allow} git commit",
+            f'  this project:      set {names} to "warn" or "off" under "rules" '
+            f"in {CONFIG_FILE}",
+            "Agents: ask the user before doing either.",
+        )
     )
 
 
@@ -94,8 +133,11 @@ def _summary(files: Sequence[FileDiff], source: str) -> str:
         return f"no {source}"
     added = sum(len(f.added) for f in files)
     removed = sum(len(f.removed) for f in files)
-    noun = "file" if len(files) == 1 else "files"
-    return f"{len(files)} {noun} (+{added} -{removed}) in {source}"
+    return f"{_count(len(files), 'file')} (+{added} -{removed}) in {source}"
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
 def _printable(text: str) -> str:
