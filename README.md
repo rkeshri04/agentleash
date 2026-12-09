@@ -1,4 +1,5 @@
 # agentleash
+[![PyPI](https://img.shields.io/pypi/v/agentleash-cli)](https://pypi.org/project/agentleash-cli/)
 
 Keep your coding agent on a leash. When Claude Code finishes a turn, agentleash checks the uncommitted changes and sends Claude back to fix deleted tests, dropped error handling, unused dependencies or oversized diffs. A git pre-commit hook runs the same checks at commit time, whichever agent or person made the change.
 

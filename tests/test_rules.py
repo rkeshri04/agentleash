@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -479,6 +483,36 @@ def test_unparseable_package_json_is_reported(repo):
     [violation] = violations(repo, "deps")
 
     assert "cannot check dependencies: invalid JSON" in violation.message
+
+
+@pytest.mark.parametrize(
+    "line", ["-" * 10_000, "a" * 10_000, "a." * 5_000, '"a"' * 3_000]
+)
+def test_a_pyproject_line_without_a_value_is_rejected_quickly(line):
+    code = (
+        "import sys; from agentleash.manifests import declared_dependencies; "
+        "declared_dependencies('pyproject.toml', sys.stdin.read())"
+    )
+    # A separate process, so that a runaway pattern fails instead of hanging.
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[1] / "src")}
+
+    subprocess.run(
+        [sys.executable, "-c", code],
+        input=line,
+        env=env,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+
+
+@pytest.mark.parametrize(
+    "key", ['project.dependencies', 'project . dependencies', '"project".\'dependencies\'']
+)
+def test_pyproject_reads_dotted_and_quoted_keys(key):
+    text = f'  {key} = ["requests"]\n'
+
+    assert declared_dependencies("pyproject.toml", text) == {"requests"}
 
 
 def test_pyproject_dependency_tables():

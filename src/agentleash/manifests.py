@@ -92,9 +92,8 @@ def _requirement(line: str) -> str | None:
 _TOML_MULTILINE = re.compile(r'"""(?:\\.|[^\\])*?"""|\'\'\'.*?\'\'\'', re.DOTALL)
 _TOML_TOKEN = re.compile(r'"((?:\\.|[^"\\\n])*)"|\'([^\'\n]*)\'|#[^\n]*')
 _TOML_KEY_PART = re.compile(r'"[^"]*"|\'[^\']*\'|[A-Za-z0-9_-]+')
-_TOML_ASSIGNMENT = re.compile(
-    r"""\s*((?:"[^"]*"|'[^']*'|[A-Za-z0-9_-]+|\s*\.\s*)+?)\s*=(.*)"""
-)
+_PART = f"(?:{_TOML_KEY_PART.pattern})"
+_TOML_ASSIGNMENT = re.compile(rf"\s*({_PART}(?:\s*\.\s*{_PART})*)\s*=(.*)")
 
 
 def _toml_key(text: str) -> tuple[str, ...]:
