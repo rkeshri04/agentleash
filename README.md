@@ -2,7 +2,7 @@
 
 A guardrail for AI-written diffs. When Claude Code finishes a turn, diffguard checks the uncommitted changes and sends Claude back to fix deleted tests, dropped error handling, unused dependencies or oversized diffs. A git pre-commit hook runs the same checks at commit time, whichever agent or person made the change.
 
-![A blocked git commit: diffguard reports a removed error handling block, a removed test check and an added package that no code uses](assets/blocked-commit.svg)
+![A blocked git commit: diffguard reports a removed error handling block, a removed test check and an added package that no code uses](https://raw.githubusercontent.com/rkeshri04/diffguard/main/assets/blocked-commit.svg)
 
 An agent removes a test assertion, drops an error handler and adds a package it never imports, and the commit is blocked. Each finding is one line, so an agent can read it and correct itself. Run `diffguard demo` to see a sample report without touching a repository.
 
@@ -13,12 +13,12 @@ An agent removes a test assertion, drops an error handler and adds a package it 
 ## Install
 
 ```sh
-uv tool install git+https://github.com/rkeshri04/diffguard
+uv tool install diffguard
 # or
-pipx install git+https://github.com/rkeshri04/diffguard
+pipx install diffguard
 ```
 
-The hooks call `diffguard` by name, so it must stay on your `PATH`. A one-off `uvx` run is not enough for `diffguard init`.
+The hooks call `diffguard` by name, so it must stay on your `PATH`. A one-off `uvx` run is not enough for `diffguard init`. If your shell cannot find `diffguard` after installing, run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal.
 
 ## Set up a repository
 
@@ -59,7 +59,7 @@ Claude Code shows you a permission prompt before it:
 
 An approval covers that one action; the next attempt asks again. Where nobody can answer, such as `claude -p`, the action is denied.
 
-<img src="assets/claude-code-prompt.png" width="555" alt="Claude Code asking for approval before Claude raises max_lines from 250 to 1000 in .diffguard.json">
+<img src="https://raw.githubusercontent.com/rkeshri04/diffguard/main/assets/claude-code-prompt.png" width="555" alt="Claude Code asking for approval before Claude raises max_lines from 250 to 1000 in .diffguard.json">
 
 `init` is safe to run again. It keeps your existing config, pre-commit hook and Claude Code settings, and reports any file it cannot change safely instead of overwriting it. Husky, `core.hooksPath` and linked worktrees are supported.
 
@@ -176,8 +176,8 @@ pytest
 
 If the report format changes, regenerate the terminal image with `python3 tools/screenshots.py terminal`.
 
-[architecture.md](architecture.md) explains how the code is organized.
+[architecture.md](https://github.com/rkeshri04/diffguard/blob/main/architecture.md) explains how the code is organized.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/rkeshri04/diffguard/blob/main/LICENSE)
