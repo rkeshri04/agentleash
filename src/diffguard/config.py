@@ -20,8 +20,8 @@ class ConfigError(Exception):
 @dataclass(frozen=True, slots=True)
 class Config:
     rules: dict[str, str] = field(default_factory=lambda: dict.fromkeys(RULES, BLOCK))
-    max_lines: int = 400
-    max_new_files: int = 5
+    max_lines: int = 500
+    max_new_files: int = 10
     budget_ignore: tuple[str, ...] = ()
     ignore_deps: tuple[str, ...] = ()
 

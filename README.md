@@ -1,6 +1,6 @@
 # diffguard
 
-A guardrail for AI-written diffs. It stops coding agents from shipping bloated changes, deleting tests and error handlers, or adding dependencies they never use.
+A guardrail for AI-written diffs. When Claude Code finishes a turn, diffguard checks the uncommitted changes and sends Claude back to fix deleted tests, dropped error handling, unused dependencies or oversized diffs. A git pre-commit hook runs the same checks at commit time, whichever agent or person made the change.
 
 ![A blocked git commit: diffguard reports a removed error handling block, a removed test check and an added package that no code uses](assets/blocked-commit.svg)
 
@@ -29,8 +29,18 @@ diffguard init: /path/to/your-project (Python)
   created   .diffguard.json
   created   .git/hooks/pre-commit
   created   .claude/settings.json (Stop and PreToolUse hooks)
-Make it stricter or looser in .diffguard.json: set a rule under "rules" to
-"block", "warn" or "off", or change "max_lines". No reinstall needed.
+
+To change what gets blocked, edit .diffguard.json:
+  max_lines      how many lines one commit may change
+  max_new_files  how many files one commit may add
+  rules          "block" stops the commit, "warn" only tells you, "off" skips
+```
+
+In a repository with at least 10 commits, `init` also shows how your recent ones compare with the line limit, so you can tell whether it suits you. It changes nothing:
+
+```
+In your last 100 commits, 8 changed more than 500 lines.
+Half changed 90 or fewer.
 ```
 
 That is the whole setup. From now on:
@@ -122,8 +132,8 @@ Color is used only in a terminal; set `NO_COLOR` to turn it off.
 ```json
 {
   "rules": { "budget": "block", "deleted": "block", "deps": "block" },
-  "max_lines": 400,
-  "max_new_files": 5,
+  "max_lines": 500,
+  "max_new_files": 10,
   "budget_ignore": [],
   "ignore_deps": []
 }
@@ -147,7 +157,8 @@ diffguard catches careless changes. It is not a security boundary.
 
 - The prompts catch the direct routes only. An agent with shell access can still get around them, for example by rewriting `.diffguard.json` with a shell command or hiding a command in a script.
 - The rules are line-based heuristics, not parsers. Text in multi-line strings or block comments can be read as code.
-- Moving code to another file counts as deleting it; bypass `deleted` for that commit.
+- The rules check that something is there, not that it is any good: `assert True` can stand in for a real assertion, and an import that is never used counts as using the package.
+- Moving assertions or error handlers to another file counts as deleting them. So does moving a function or class, unless the old file imports it back. Bypass `deleted` for that commit. Renaming a whole file is fine.
 - Imports in notebooks are not seen, and compiled `requirements.txt` files get their transitive packages flagged. Use `ignore_deps` where needed.
 
 ## Uninstall

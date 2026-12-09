@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess
@@ -20,6 +21,7 @@ from diffguard.claude_hooks import (
 )
 from diffguard.cli import main
 from diffguard.config import Config, load_config
+from diffguard.history import commit_sizes
 from diffguard.install import PRE_COMMIT_BLOCK, detect_stacks
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
@@ -464,14 +466,14 @@ def test_stop_checks_unstaged_work_when_something_is_staged(project, hook):
 
 
 def test_stop_counts_untracked_files(project, hook):
-    for number in range(6):
-        project.write(f"pkg/new_{number}.py", "x = 1\n" * 80)
+    for number in range(11):
+        project.write(f"pkg/new_{number}.py", "x = 1\n" * 50)
 
     code, _, err = hook("stop", {})
 
     assert code == 2
-    assert "480 lines changed" in err
-    assert "6 new files" in err
+    assert "550 lines changed" in err
+    assert "11 new files" in err
 
 
 def test_stop_leaves_the_index_alone(project, hook):
@@ -486,8 +488,8 @@ def test_stop_leaves_the_index_alone(project, hook):
 
 def test_stop_skips_ignored_files_and_nested_repositories(project, hook):
     project.commit({".gitignore": "build/\n"})
-    project.write("build/out.py", "x = 1\n" * 500)
-    project.write("vendor/lib/code.py", "x = 1\n" * 500)
+    project.write("build/out.py", "x = 1\n" * 501)
+    project.write("vendor/lib/code.py", "x = 1\n" * 501)
     project.git("init", "--quiet", "vendor/lib")
 
     assert hook("stop", {}) == (0, "", "")
@@ -512,12 +514,12 @@ def test_stop_finds_an_import_in_an_untracked_file(project, hook):
 def test_stop_works_before_the_first_commit(repo, monkeypatch, hook):
     monkeypatch.chdir(repo.path)
     repo.stage("staged.py", "x = 1\n" * 300)
-    repo.write("untracked.py", "x = 1\n" * 200)
+    repo.write("untracked.py", "x = 1\n" * 201)
 
     code, _, err = hook("stop", {})
 
     assert code == 2
-    assert "500 lines changed" in err
+    assert "501 lines changed" in err
 
 
 def test_stop_works_from_a_subdirectory_of_a_linked_worktree(
@@ -526,13 +528,13 @@ def test_stop_works_from_a_subdirectory_of_a_linked_worktree(
     worktree = tmp_path / "worktree"
     project.git("worktree", "add", "--quiet", str(worktree))
     (worktree / "pkg").mkdir()
-    (worktree / "new.py").write_text("x = 1\n" * 500)
+    (worktree / "new.py").write_text("x = 1\n" * 501)
     monkeypatch.chdir(worktree / "pkg")
 
     code, _, err = hook("stop", {})
 
     assert code == 2
-    assert "largest: new.py (500)" in err
+    assert "largest: new.py (501)" in err
 
 
 def test_stop_does_not_block_twice(project, hook):
@@ -823,14 +825,103 @@ def test_pre_edit_ignores_input_without_a_path(hook, tool_input):
 def test_init_says_where_to_change_the_rules(project, run):
     _, out, _ = run("init")
 
-    assert 'set a rule under "rules" to\n"block", "warn" or "off"' in out
+    assert "edit .diffguard.json" in out
+    for key in ("max_lines", "max_new_files", "rules"):
+        assert f"\n  {key} " in out
+    assert '"block" stops the commit, "warn" only tells you, "off" skips' in out
     assert list(json.loads((project.path / ".diffguard.json").read_text()))[0] == "rules"
 
 
 def test_init_hint_is_left_out_when_a_step_fails(project, run):
     project.write(".diffguard.json", "{")
 
-    assert '"rules"' not in run("init")[1]
+    assert "To change what gets blocked" not in run("init")[1]
+
+
+def history(repo, *sizes: int) -> None:
+    for number, size in enumerate(sizes):
+        repo.commit({f"f{number}.py": "x = 1\n" * size})
+
+
+def test_init_compares_recent_commits_with_the_limit(repo, monkeypatch, run):
+    monkeypatch.chdir(repo.path)
+    history(repo, 1, 2, 3, 4, 5, 6, 7, 8, 500, 501)
+
+    _, out, _ = run("init")
+
+    assert (
+        "In your last 10 commits, 1 changed more than 500 lines.\n"
+        "Half changed 5 or fewer.\n\nTo change what gets blocked"
+    ) in out
+
+
+def test_init_history_uses_the_existing_config(repo, monkeypatch, run):
+    monkeypatch.chdir(repo.path)
+    history(repo, *[3] * 10)
+    repo.write(".diffguard.json", '{"max_lines": 2, "budget_ignore": ["f0.py"]}')
+
+    assert "10 commits, 9 changed more than 2 lines" in run("init")[1]
+
+
+def test_init_history_says_none_when_every_commit_fits(repo, monkeypatch, run):
+    monkeypatch.chdir(repo.path)
+    history(repo, *[3] * 10)
+
+    assert "10 commits, none changed more than 500 lines" in run("init")[1]
+
+
+@pytest.mark.parametrize("commits", [0, 9])
+def test_init_says_nothing_about_a_short_history(repo, monkeypatch, run, commits):
+    monkeypatch.chdir(repo.path)
+    history(repo, *[1] * commits)
+
+    code, out, _ = run("init")
+
+    assert code == 0
+    assert "In your last" not in out
+
+
+def test_commit_sizes_counts_what_the_budget_counts(repo):
+    repo.commit({"app.py": "x = 1\n" * 3})
+    repo.git("mv", "app.py", "moved [1].py")
+    repo.commit()
+    repo.commit({"yarn.lock": "a\n" * 9, "logo.png": b"\x00\x01", "a.min.js": "x\n"})
+    repo.commit({"docs/a.md": "text\n" * 4, "moved [1].py": "x = 2\n" * 3})
+
+    assert commit_sizes(repo.path, ("docs/",)) == [6, 0, 0, 3]
+
+
+def test_commit_sizes_skips_merges_and_stops_at_the_limit(repo, monkeypatch):
+    repo.commit({"a.py": "x\n"})
+    repo.git("switch", "--quiet", "-c", "side")
+    repo.commit({"b.py": "x\n" * 2})
+    repo.git("switch", "--quiet", "main")
+    repo.commit({"c.py": "x\n" * 3})
+    repo.git("merge", "--quiet", "--no-ff", "-m", "merge", "side")
+
+    assert sorted(commit_sizes(repo.path)) == [1, 2, 3]
+
+    monkeypatch.setattr("diffguard.history.RECENT_COMMITS", 2)
+    assert len(commit_sizes(repo.path)) == 2
+
+
+def test_commit_sizes_never_reads_a_partial_clone(repo):
+    repo.commit({"a.py": "x\n"})
+    repo.git("config", "remote.origin.promisor", "true")
+
+    assert commit_sizes(repo.path) == []
+
+
+@pytest.mark.parametrize("terminal", [True, False])
+def test_init_colors_only_a_terminal(project, run, monkeypatch, terminal):
+    monkeypatch.setattr("diffguard.cli.use_color", lambda stream: terminal)
+
+    _, out, _ = run("init")
+
+    assert ("\x1b[" in out) is terminal
+    plain = re.sub(r"\x1b\[[\d;]*m", "", out)
+    assert "\n  created   .diffguard.json\n" in plain
+    assert "\n\nTo change what gets blocked, edit .diffguard.json:\n  max_lines  " in plain
 
 
 def test_stop_shows_warnings_without_blocking(project, hook):

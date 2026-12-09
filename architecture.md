@@ -38,6 +38,7 @@ All code is in `src/diffguard/`.
 | `git.py` | Run git commands, and locate and inspect the pre-commit hook |
 | `install.py` | `diffguard init`: write the config and install the hooks |
 | `claude_hooks.py` | Respond when Claude Code calls a hook |
+| `history.py` | Count the lines in recent commits, so `init` can compare them with the limit |
 | `demo.py` | Sample report for `diffguard demo`, produced by the real rules |
 | `__main__.py` | Support `python -m diffguard` |
 

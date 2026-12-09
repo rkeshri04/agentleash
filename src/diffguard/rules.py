@@ -99,7 +99,7 @@ def check_repository(
 
 def check_budget(files: Sequence[FileDiff], config: Config) -> list[Violation]:
     """Cap the number of changed lines and of newly created files."""
-    files = [f for f in files if not _outside_budget(f, config.budget_ignore)]
+    files = [f for f in files if not outside_budget(f, config.budget_ignore)]
     violations = []
     added = sum(len(f.added) for f in files)
     removed = sum(len(f.removed) for f in files)
@@ -133,7 +133,8 @@ def check_budget(files: Sequence[FileDiff], config: Config) -> list[Violation]:
     return violations
 
 
-def _outside_budget(file: FileDiff, patterns: Sequence[str]) -> bool:
+def outside_budget(file: FileDiff, patterns: Sequence[str]) -> bool:
+    """Whether budget_ignore patterns leave a file out of the budget."""
     # Both ends of a rename must match, so that moving code into an ignored folder
     # does not hide edits made to it on the way.
     return all(

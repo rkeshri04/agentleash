@@ -32,7 +32,7 @@ def package_json(**sections) -> str:
 # budget
 
 
-@pytest.mark.parametrize(("count", "fails"), [(400, False), (401, True)])
+@pytest.mark.parametrize(("count", "fails"), [(500, False), (501, True)])
 def test_budget_line_limit_is_inclusive(repo, count, fails):
     repo.commit()
     repo.stage("big.txt", "x\n" * count)
@@ -104,21 +104,21 @@ def test_budget_ignore_does_not_hide_deletions_from_other_rules(repo):
 
 def test_budget_new_file_limit(repo):
     repo.commit()
-    for index in range(6):
+    for index in range(11):
         repo.stage(f"f{index}.py", "x = 1\n")
 
     [violation] = violations(repo, "budget")
 
-    assert "6 new files" in violation.message
-    assert "and 3 more" in violation.message
-    assert violations(repo, "budget", config=Config(max_new_files=6)) == []
+    assert "11 new files" in violation.message
+    assert "and 8 more" in violation.message
+    assert violations(repo, "budget", config=Config(max_new_files=11)) == []
 
 
 def test_budget_ignores_lockfiles_binaries_and_renames(repo):
-    repo.commit({"big.py": "x = 1\n" * 400})
+    repo.commit({"big.py": "x = 1\n" * 501})
     repo.git("mv", "big.py", "moved.py")
-    repo.stage("package-lock.json", "{}\n" * 400)
-    repo.stage("logo.png", b"\x00" * 400)
+    repo.stage("package-lock.json", "{}\n" * 501)
+    repo.stage("logo.png", b"\x00" * 501)
 
     assert check(repo, config=Config(max_new_files=0)).violations == ()
 
@@ -594,7 +594,7 @@ def test_unknown_bypass_name_is_an_error():
 
 def test_missing_config_uses_defaults(tmp_path):
     assert load_config(tmp_path) == Config(
-        max_lines=400, max_new_files=5, budget_ignore=(), ignore_deps=()
+        max_lines=500, max_new_files=10, budget_ignore=(), ignore_deps=()
     )
 
 

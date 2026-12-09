@@ -72,24 +72,47 @@ def format_error(message: str, *, color: bool = False) -> str:
     return f"{_paint('diffguard: error:', _RED, color)} {_printable(message)}"
 
 
-def format_init_header(root: os.PathLike[str], stacks: Sequence[str]) -> str:
+def format_init_header(
+    root: os.PathLike[str], stacks: Sequence[str], *, color: bool = False
+) -> str:
     """Render the first line of an init report."""
     stack = ", ".join(stacks) if stacks else "no Python, JS or TS project files"
-    return f"diffguard init: {_printable(os.fspath(root))} ({stack})"
+    title = _paint("diffguard init:", _BOLD, color)
+    return f"{title} {_printable(os.fspath(root))} {_paint(f'({stack})', _DIM, color)}"
 
 
-def format_step(status: str, path: str, detail: str = "") -> str:
+def format_step(status: str, path: str, detail: str = "", *, color: bool = False) -> str:
     """Render what init did to one file."""
-    line = f"  {status:<9} {_printable(path)}"
-    return f"{line} ({_printable(detail)})" if detail else line
+    code = _DIM if status == "unchanged" else _GREEN
+    line = f"  {_paint(f'{status:<9}', code, color)} {_printable(path)}"
+    if detail:
+        line += f" {_paint(f'({_printable(detail)})', _DIM, color)}"
+    return line
 
 
-def format_init_hint() -> str:
-    """Render where to change what init set up."""
+def format_history(sizes: Sequence[int], max_lines: int) -> str:
+    """Render how often recent commits would have gone over the line limit."""
+    over = sum(size > max_lines for size in sizes)
+    typical = sorted(sizes)[(len(sizes) - 1) // 2]
     return (
-        f'Make it stricter or looser in {CONFIG_FILE}: set a rule under "rules" to\n'
-        '"block", "warn" or "off", or change "max_lines". No reinstall needed.'
+        f"In your last {len(sizes)} commits, {over or 'none'} changed more than "
+        f"{max_lines} lines.\nHalf changed {typical} or fewer."
     )
+
+
+def format_init_hint(*, color: bool = False) -> str:
+    """Render where to change what init set up."""
+    settings = (
+        ("rules", '"block" stops the commit, "warn" only tells you, "off" skips'),
+        ("max_lines", "how many lines one commit may change"),
+        ("max_new_files", "how many files one commit may add"),
+    )
+    lines = [_paint(f"To change what gets blocked, edit {CONFIG_FILE}:", _BOLD, color)]
+    lines += [
+        f"  {_paint(f'{name:<13}', _GREEN, color)}  {meaning}"
+        for name, meaning in settings
+    ]
+    return "\n".join(lines)
 
 
 def _violation(violation: Violation, color: bool, *, warning: bool = False) -> str:

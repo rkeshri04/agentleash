@@ -10,6 +10,7 @@ from diffguard import __version__
 from diffguard.config import ConfigError
 from diffguard.formatter import (
     format_error,
+    format_history,
     format_init_header,
     format_init_hint,
     format_report,
@@ -121,6 +122,8 @@ def _check(args: argparse.Namespace) -> int:
 def _init(args: argparse.Namespace) -> int:
     import shutil
 
+    from diffguard.config import load_config
+    from diffguard.history import commit_sizes
     from diffguard.install import FAILED, init_repository
 
     try:
@@ -129,7 +132,8 @@ def _init(args: argparse.Namespace) -> int:
         print(format_error(str(error), color=use_color(sys.stderr)), file=sys.stderr)
         return EXIT_ERROR
 
-    print(format_init_header(result.root, result.stacks))
+    shown = use_color(sys.stdout)
+    print(format_init_header(result.root, result.stacks, color=shown))
     failed = False
     for step in result.steps:
         if step.status == FAILED:
@@ -138,9 +142,16 @@ def _init(args: argparse.Namespace) -> int:
             color = use_color(sys.stderr)
             print(format_error(message, color=color), file=sys.stderr)
         else:
-            print(format_step(step.status, step.path, step.detail))
+            print(format_step(step.status, step.path, step.detail, color=shown))
     if not failed:
-        print(format_init_hint())
+        config = load_config(result.root)
+        sizes = commit_sizes(result.root, config.budget_ignore)
+        # A handful of commits, as in a new or shallow clone, says little.
+        if len(sizes) >= 10:
+            print()
+            print(format_history(sizes, config.max_lines))
+        print()
+        print(format_init_hint(color=shown))
 
     if shutil.which("diffguard") is None:
         print(
