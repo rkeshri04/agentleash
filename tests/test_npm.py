@@ -43,7 +43,9 @@ def stub(bin_dir: Path, name: str, body: str) -> None:
 
 def launch(package: Path, args: list[str], path_dirs: list[Path], **env: str):
     environ = {
-        "PATH": os.pathsep.join([str(NODE and Path(NODE).parent), *map(str, path_dirs)]),
+        # Node is run by absolute path; its own directory must stay off PATH, where
+        # CI runners keep a real pipx that would shadow the "no pipx" cases.
+        "PATH": os.pathsep.join(map(str, path_dirs)),
         "HOME": str(package),
     }
     environ.update(env)
@@ -54,10 +56,11 @@ def launch(package: Path, args: list[str], path_dirs: list[Path], **env: str):
 
 
 def python_dir(tmp_path: Path) -> Path:
-    """A PATH entry exposing only the interpreter running the tests as python3."""
+    """A PATH entry exposing only the test interpreter as python3 (and git, for check)."""
     bin_dir = tmp_path / "py"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "python3").symlink_to(sys.executable)
+    (bin_dir / "git").symlink_to(shutil.which("git"))
     return bin_dir
 
 
@@ -79,7 +82,7 @@ def test_exit_codes_pass_through(package: Path, tmp_path: Path):
     result = subprocess.run(
         [NODE, str(package / "bin" / "agentleash.js"), "check"],
         capture_output=True, text=True, cwd=outside_git,
-        env={"PATH": os.pathsep.join([str(Path(NODE).parent), str(python_dir(tmp_path))]), "GIT_CEILING_DIRECTORIES": str(tmp_path)},
+        env={"PATH": str(python_dir(tmp_path)), "GIT_CEILING_DIRECTORIES": str(tmp_path)},
     )
     assert result.returncode == 2
 
@@ -117,7 +120,7 @@ def test_stdin_is_forwarded(package: Path, tmp_path: Path):
     result = subprocess.run(
         [NODE, str(package / "bin" / "agentleash.js")],
         input="hook payload", capture_output=True, text=True,
-        env={"PATH": f"{Path(NODE).parent}{os.pathsep}{bin_dir}"},
+        env={"PATH": str(bin_dir)},
     )
     assert result.stdout == "hook payload"
 
