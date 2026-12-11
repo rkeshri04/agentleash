@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentleash: keep your coding agent on a leash</title>
+<meta name="description" content="A git guardrail that catches deleted tests, dropped error handling, unused dependencies and oversized diffs from AI coding agents. Deterministic, under 100ms, no dependencies.">
+<meta property="og:title" content="agentleash: keep your coding agent on a leash">
+<meta property="og:description" content="Blocks the commit when an agent deletes tests, drops error handlers, adds unused packages or bloats the diff.">
+<script>
+  // Theme switch: set THEME to 'light', 'dark' or 'auto' (follows the system).
+  const THEME = 'dark';
+  document.documentElement.dataset.theme =
+    THEME === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : THEME;
+</script>
+<link rel="icon"href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232740ff'/%3E%3Cpath d='M5 21c7 0 7-10 11-10s4 10 11 10' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#EEF0F4;
+  --paper-2:#E3E6EC;
+  --ink:#12141A;
+  --ink-2:#4A4F5C;
+  --line:#CDD2DC;
+  --cobalt:#2740FF;
+  --cobalt-soft:#DDE2FF;
+  --t-bg:#0E1015;
+  --t-bg-2:#171A21;
+  --t-fg:#D9DCE3;
+  --t-dim:#7D8494;
+  --t-red:#FF7266;
+  --t-green:#62D48F;
+  --t-amber:#F3BC52;
+  --t-blue:#8EA0FF;
+  --sans:"Bricolage Grotesque",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --wrap:1180px;
+  --on-cobalt:#fff;
+  --cobalt-ink:#1a2bb5;
+  --cobalt-hover:#1b2fd6;
+  --nav-bg:rgba(238,240,244,.86);
+  --deep:#12141A;
+  --note-ink:#1c2a94;
+  --note-strong:#0f1a73;
+  --note-code:rgba(255,255,255,.6);
+  color-scheme:light;
+}
+/* soft gray dark theme: same palette roles as light, lifted off black */
+html[data-theme=dark]{
+  --paper:#1F2228;
+  --paper-2:#2B2F37;
+  --ink:#ECEEF2;
+  --ink-2:#A9AFBC;
+  --line:#383D48;
+  --cobalt:#8494FF;
+  --cobalt-soft:#3B4272;
+  --cobalt-ink:#B2BCFF;
+  --cobalt-hover:#9BA8FF;
+  --on-cobalt:#0E1230;
+  --nav-bg:rgba(31,34,40,.86);
+  --deep:#171A1F;
+  --note-ink:#C7CEFF;
+  --note-strong:#E4E8FF;
+  --note-code:rgba(255,255,255,.1);
+  --t-bg:#14161B;
+  --t-bg-2:#1B1E24;
+  --t-fg:#DADDE4;
+  --t-dim:#8B92A2;
+  color-scheme:dark;
+}
+html[data-theme=dark] .term{box-shadow:0 40px 80px -30px rgba(0,0,0,.45),0 0 0 1px #343944}
+html[data-theme=dark] .prompt{box-shadow:0 30px 60px -28px rgba(0,0,0,.45)}
+html[data-theme=dark] .tag{box-shadow:0 0 0 5px var(--paper)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;overflow-x:clip;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:18px;line-height:1.55;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--cobalt);outline-offset:3px;border-radius:4px}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 28px}
+code,pre,kbd,.term-body,.code,.install,.prompt .df{font-family:var(--mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0;font-variation-settings:normal}
+p{margin:0}
+h1,h2,h3{margin:0;font-weight:700;letter-spacing:-.022em;line-height:1.02;font-variation-settings:"wdth" 88}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:50;background:var(--nav-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:28px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:21px;letter-spacing:-.03em;text-decoration:none;font-variation-settings:"wdth" 85}
+.brand svg{width:28px;height:28px}
+.nav ul{display:flex;gap:24px;list-style:none;margin:0 0 0 auto;padding:0;font-size:15px;font-weight:500}
+.nav ul a{text-decoration:none;color:var(--ink-2)}
+.nav ul a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 15px/1 var(--sans);padding:11px 16px;border-radius:9px;text-decoration:none;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.btn:hover{background:var(--ink);color:var(--paper)}
+.btn.solid{background:var(--cobalt);border-color:var(--cobalt);color:var(--on-cobalt)}
+.btn.solid:hover{background:var(--cobalt-hover);border-color:var(--cobalt-hover);color:var(--on-cobalt)}
+.btn svg{width:17px;height:17px;fill:currentColor}
+
+/* hero */
+.hero{padding:26px 0 0}
+.hero h1{font-size:clamp(2.2rem,5.2vw,4.4rem);font-weight:800;letter-spacing:-.03em;line-height:.98}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,.86fr);gap:64px;align-items:start;margin-top:8px}
+.hero-demo{min-width:0}
+.hero-copy{padding-top:34px;min-width:0}
+.hero-copy .lede{font-size:21px;line-height:1.45;color:var(--ink-2);max-width:25em}
+.hero-copy .lede b{color:var(--ink);font-weight:600}
+.hero-copy .lede.sub{margin-top:14px;font-size:18px}
+.hero-copy .install{margin-top:34px}
+.hero-copy .facts{margin-top:30px;flex-direction:column;gap:10px;padding-top:24px;border-top:1px solid var(--line)}
+.hero .term-body{font-size:12.5px;line-height:1.5;padding:16px 22px 18px;min-height:0;height:36em}
+.hero .term-body .agent,.hero .term-body .cmd{margin-top:.6em}
+.hero .term-body .agent:first-child{margin-top:0}
+.hero .term-bar{padding:9px 16px}
+.hero-under{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:56px;margin-top:20px;align-items:center}
+.hero-under p{font-size:18px;line-height:1.5;max-width:34em;color:var(--ink-2)}
+.hero-under p b{color:var(--ink);font-weight:600}
+.install{background:var(--t-bg);color:var(--t-fg);border-radius:12px;padding:6px 6px 6px 20px;display:flex;align-items:center;gap:12px;font:500 15px/1 var(--mono);box-shadow:0 1px 0 rgba(255,255,255,.08) inset}
+.install .p{color:var(--t-dim)}
+.install code{flex:1;min-width:0;white-space:nowrap;overflow-x:auto;padding:14px 0;scrollbar-width:none}
+.install button{font:600 14px/1 var(--sans);background:#fff;color:#12141A;border:0;border-radius:8px;padding:12px 16px;cursor:pointer;min-width:78px}
+.install button:hover{background:#DDE2FF}
+.install-note{font-size:14px;color:var(--ink-2);margin-top:12px}
+.install-note a{text-underline-offset:3px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 30px;margin:16px 0 0;padding:0;list-style:none;font-weight:600;font-size:16px}
+.facts li{display:flex;align-items:center;gap:9px}
+.facts li::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--cobalt)}
+
+/* cord */
+.lead{position:relative;height:56px;margin:6px 0 8px}
+.lead svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.lead .rope{fill:none;stroke:var(--cobalt);stroke-width:5;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.lead .stitch{fill:none;stroke:#fff;stroke-width:1.6;stroke-dasharray:2 9;stroke-linecap:round;opacity:.7;vector-effect:non-scaling-stroke}
+.endcap{position:absolute;top:50%;transform:translateY(-50%);background:var(--ink);color:var(--paper);font:600 14px/1 var(--sans);padding:10px 14px;border-radius:8px;white-space:nowrap;z-index:2}
+.endcap.left{left:0}.endcap.right{right:0}
+.tag{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;background:var(--cobalt);color:var(--on-cobalt);border-radius:999px;padding:9px 16px 9px 12px;font:700 15px/1 var(--sans);display:flex;align-items:center;gap:9px;white-space:nowrap;transition:background .25s;box-shadow:0 0 0 5px var(--paper)}
+.tag i{width:9px;height:9px;border-radius:50%;background:currentColor;opacity:.9}
+.tag.bad{background:#E5372A;color:#fff}
+.tag.ok{background:#12905A;color:#fff}
+
+/* terminal */
+.term{background:var(--t-bg);color:var(--t-fg);border-radius:14px;overflow:hidden;box-shadow:0 40px 80px -30px rgba(18,20,26,.45),0 0 0 1px rgba(18,20,26,.9)}
+.term-bar{display:flex;align-items:center;gap:14px;padding:12px 16px;background:var(--t-bg-2);border-bottom:1px solid #232733;font:500 13px/1 var(--mono);color:var(--t-dim)}
+.term-bar .grow{flex:1}
+.term-bar button{font:600 13px/1 var(--sans);background:#252a36;color:var(--t-fg);border:0;border-radius:6px;padding:8px 12px;cursor:pointer}
+.term-bar button:hover{background:#2f3544}
+.term-body{padding:22px 24px 26px;font:400 14px/1.65 var(--mono);min-height:30.5em;overflow-x:auto}
+.term-body .ln{white-space:pre-wrap;word-break:break-word}
+.term-body .agent{color:var(--t-blue);margin-top:.9em}
+.term-body .agent:first-child{margin-top:0}
+.term-body .agent b{color:#fff;font-weight:700}
+.term-body .agent span{color:var(--t-fg)}
+.term-body .cmd{margin-top:.9em}
+.term-body .cmd .p{color:var(--t-green)}
+.caret{display:inline-block;width:.6em;height:1.1em;background:var(--t-fg);vertical-align:-.2em;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.r{color:var(--t-red)}.g{color:var(--t-green)}.y{color:var(--t-amber)}.d{color:var(--t-dim)}.w{color:#fff}.bl{color:var(--t-blue)}
+.hl{font-weight:700}
+.exit{display:inline-block;margin-top:.9em;font-size:12.5px;padding:2px 8px;border-radius:5px}
+.exit.bad{background:rgba(255,114,102,.15);color:var(--t-red)}
+.exit.ok{background:rgba(98,212,143,.14);color:var(--t-green)}
+
+/* sections */
+section{padding:128px 0 0}
+.sec-head{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:56px;align-items:end;margin-bottom:56px}
+.sec-head h2{font-size:clamp(2.4rem,5.4vw,4.6rem)}
+.sec-head p{color:var(--ink-2);font-size:19px;max-width:30em}
+
+/* rules rows */
+.rule{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:56px;padding:48px 0;border-top:1.5px solid var(--ink);align-items:start}
+.rule:last-of-type{border-bottom:1.5px solid var(--ink)}
+.rule h3{font-size:2.3rem;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.rule h3 code{font-size:.92rem;font-weight:500;letter-spacing:0;background:var(--cobalt-soft);color:var(--cobalt-ink);padding:5px 9px;border-radius:6px;font-variation-settings:normal}
+.rule p{margin-top:16px;color:var(--ink-2);max-width:29em}
+.rule p b{color:var(--ink);font-weight:600}
+.rule .small{font-size:15px;margin-top:14px}
+.code{background:var(--t-bg);color:var(--t-fg);border-radius:12px;overflow:hidden;font:400 13.5px/1.7 var(--mono)}
+.code .cap{padding:10px 18px;background:var(--t-bg-2);border-bottom:1px solid #232733;color:var(--t-dim);font-size:12.5px}
+.code pre{margin:0;padding:16px 0;overflow-x:auto}
+.code .l{display:block;padding:0 18px;white-space:pre;min-width:max-content}
+.code .l.del{background:rgba(255,114,102,.13);color:#FFB3AB}
+.code .l.add{background:rgba(98,212,143,.12);color:#A5EBC3}
+.code .l.flag{position:relative}
+.code .l.flag::after{content:attr(data-flag);position:absolute;right:14px;top:50%;transform:translateY(-50%);font:600 11.5px/1 var(--sans);background:var(--t-red);color:#1a0b09;padding:4px 8px;border-radius:5px}
+.code .note{padding:12px 18px 14px;border-top:1px solid #232733;color:var(--t-dim);font-size:13px}
+.meter{background:var(--t-bg);border-radius:12px;padding:26px 26px 22px;color:var(--t-fg)}
+.meter .row{display:flex;justify-content:space-between;font:500 13px/1 var(--mono);color:var(--t-dim);margin-bottom:14px}
+.meter .row b{color:#fff;font-weight:700}
+.bar{position:relative;height:34px;background:#1d212b;border-radius:7px}
+.bar .fill{position:absolute;inset:0 auto 0 0;width:0;overflow:hidden;border-radius:7px;background:linear-gradient(90deg,var(--t-green) 0 91.1%,var(--t-red) 91.1% 100%);transition:width 1.4s cubic-bezier(.2,.8,.2,1)}
+.bar .limit{position:absolute;top:-8px;bottom:-8px;width:2px;background:#fff;left:91.1%}
+.bar .limit::after{content:"limit 500";position:absolute;bottom:-24px;left:50%;transform:translateX(-50%);font:600 12px/1 var(--mono);color:#fff;white-space:nowrap}
+.meter .legend{display:flex;gap:22px;margin-top:44px;font:500 12.5px/1 var(--mono);color:var(--t-dim);flex-wrap:wrap}
+.meter .legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;background:var(--t-green)}
+.meter .legend span.o::before{background:var(--t-red)}
+.langs{margin-top:34px;display:flex;flex-wrap:wrap;gap:10px 8px;align-items:center;font-size:15px;color:var(--ink-2)}
+.langs span.chip{background:var(--paper-2);color:var(--ink);padding:5px 11px;border-radius:999px;font-weight:500;font-size:14px}
+
+/* how it works */
+.moments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1.5px solid var(--ink)}
+.moment{padding:34px 36px 38px 0;border-bottom:1px solid var(--line)}
+.moment:nth-child(even){padding:34px 0 38px 36px;border-left:1px solid var(--line)}
+.moment h3{font-size:1.65rem;line-height:1.08;margin-bottom:12px}
+.moment p{color:var(--ink-2);font-size:17px;max-width:27em}
+.moment code{font-size:.85em;background:var(--paper-2);padding:2px 6px;border-radius:5px}
+.guard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:56px;margin-top:72px;align-items:center}
+.guard h3{font-size:2.5rem;margin-bottom:18px}
+.guard p{color:var(--ink-2);max-width:28em}
+.guard ul{margin:18px 0 0;padding:0;list-style:none;color:var(--ink-2);font-size:16px}
+.guard li{padding:8px 0 8px 26px;position:relative;border-top:1px solid var(--line)}
+.guard li::before{content:"";position:absolute;left:2px;top:17px;width:10px;height:10px;border-radius:2px;background:var(--cobalt)}
+.guard li code{font-size:.85em;background:var(--paper-2);padding:2px 6px;border-radius:5px;color:var(--ink)}
+.prompt{background:#1E1F22;color:#E8E8EA;border-radius:14px;padding:22px;font:400 15px/1.5 var(--sans);box-shadow:0 30px 60px -28px rgba(18,20,26,.5);border:1px solid #33363c}
+.prompt .says{border-left:3px solid #55585f;padding-left:14px;margin-bottom:16px}
+.prompt .says b{display:block}
+.prompt .df{background:#12161B;border-radius:9px;overflow:hidden;font:400 14px/1.9 var(--mono);margin-bottom:16px;border:1px solid #262b31}
+.prompt .df div{padding:0 14px}
+.prompt .df .m{background:#3A1D1F;color:#F3A9A2}
+.prompt .df .p{background:#1D3324;color:#A8E9C0}
+.prompt .opt{padding:11px 14px;border-radius:9px;margin-top:6px;display:flex;gap:14px;color:#B7B9BF}
+.prompt .opt.sel{background:#4C4E53;color:#fff;font-weight:600}
+.prompt .opt.dark{background:#16171A;color:#8d9097}
+.prompt .opt i{font-style:normal;opacity:.75;width:1ch}
+
+/* playground */
+.try{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:0;border-radius:16px;overflow:hidden;box-shadow:0 0 0 1.5px var(--ink)}
+.panel{background:var(--paper);padding:26px 26px 30px;border-right:1.5px solid var(--ink)}
+.panel h4{margin:0 0 4px;font-size:15px;font-weight:700}
+.panel .hint{font-size:13.5px;color:var(--ink-2);margin-bottom:12px;line-height:1.4}
+.panel .grp{margin-bottom:26px}
+.panel .grp:last-child{margin-bottom:0}
+.rl{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.rl code{font-size:14px;font-weight:500}
+.seg{display:inline-flex;background:var(--paper-2);border-radius:8px;padding:3px}
+.seg button{font:600 13px/1 var(--sans);border:0;background:transparent;color:var(--ink-2);padding:8px 11px;border-radius:6px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.seg button[data-v=warn][aria-pressed=true],.seg button[data-v=off][aria-pressed=true]{color:#fff}
+.seg button[data-v=warn][aria-pressed=true]{background:#B7790A}
+.seg button[data-v=off][aria-pressed=true]{background:#6B7080}
+.range{display:flex;align-items:center;gap:12px}
+.range input{flex:1;accent-color:var(--cobalt);min-width:0}
+.range output{font:600 14px/1 var(--mono);min-width:3.4ch;text-align:right}
+.allow{display:flex;flex-wrap:wrap;gap:8px}
+.allow label{display:inline-flex;align-items:center;gap:7px;font:500 14px/1 var(--mono);padding:9px 11px;border-radius:8px;background:var(--paper-2);cursor:pointer;user-select:none}
+.allow input{accent-color:var(--cobalt);margin:0}
+.allow label:has(input:checked){background:var(--cobalt-soft);color:var(--cobalt-ink)}
+.out{background:var(--t-bg);color:var(--t-fg);display:flex;flex-direction:column;min-width:0}
+.out .term-bar{border-radius:0}
+.out .term-body{flex:1;min-height:21em;font-size:13.5px}
+.out .foot{padding:14px 24px;border-top:1px solid #232733;font:500 13px/1 var(--mono);color:var(--t-dim);display:flex;gap:12px;align-items:center}
+.out .foot b{padding:4px 9px;border-radius:5px;font-weight:700}
+.out .foot b.bad{background:rgba(255,114,102,.15);color:var(--t-red)}
+.out .foot b.ok{background:rgba(98,212,143,.14);color:var(--t-green)}
+.out .foot span.cmdtxt{margin-left:auto;color:var(--t-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* setup */
+.setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:56px;align-items:start}
+.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;padding:0 0 34px 54px;position:relative}
+.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--paper);font-weight:700;display:grid;place-items:center;font-size:16px}
+.steps li::after{content:"";position:absolute;left:16.5px;top:42px;bottom:8px;width:1.5px;background:var(--line)}
+.steps li:last-child::after{display:none}
+.steps h3{font-size:1.5rem;margin-bottom:6px;line-height:1.1}
+.steps p{color:var(--ink-2);font-size:16.5px}
+.steps code{font-size:.85em;background:var(--paper-2);padding:2px 6px;border-radius:5px;color:var(--ink)}
+.aside-note{margin-top:8px;padding:18px 20px;border-left:3px solid var(--cobalt);background:var(--cobalt-soft);border-radius:0 10px 10px 0;font-size:16px;color:var(--note-ink)}
+.aside-note b{color:var(--note-strong)}
+.aside-note code{background:var(--note-code);padding:2px 6px;border-radius:5px;font-size:.85em}
+.tabs{display:flex;gap:4px;margin-bottom:-1px}
+.tabs button{font:600 14px/1 var(--sans);padding:11px 16px;border:0;border-radius:9px 9px 0 0;background:transparent;color:var(--ink-2);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--t-bg);color:#fff}
+.tabpanel{display:none}
+.tabpanel.on{display:block}
+.tabpanel .term{border-radius:0 12px 12px 12px;box-shadow:none}
+.tabpanel .term-body{min-height:0;padding:20px 22px;font-size:13.5px}
+
+/* config */
+.cfg{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:56px;align-items:start}
+dl.keys{margin:0}
+dl.keys>div{display:grid;grid-template-columns:9.5em 1fr;gap:18px;padding:15px 0;border-top:1px solid var(--line)}
+dl.keys>div:first-child{border-top:1.5px solid var(--ink)}
+dl.keys dt{font:500 14.5px/1.5 var(--mono);color:var(--cobalt-ink)}
+dl.keys dd{margin:0;color:var(--ink-2);font-size:16.5px}
+dl.keys dd em{font-style:normal;font-family:var(--mono);font-size:.86em;color:var(--ink);background:var(--paper-2);padding:1px 5px;border-radius:4px}
+.cmds{margin-top:76px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:56px}
+.cmds h3{font-size:1.9rem;margin-bottom:18px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+td,th{text-align:left;padding:13px 14px 13px 0;border-top:1px solid var(--line);vertical-align:top}
+tr:first-child td{border-top:1.5px solid var(--ink)}
+td:first-child{white-space:nowrap;font:500 14px/1.6 var(--mono);color:var(--cobalt-ink)}
+td{color:var(--ink-2)}
+td .exitn{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:7px;font:700 14px var(--mono);color:#fff}
+.e0{background:#12905A}.e1{background:#E5372A}.e2{background:#6B7080}
+
+/* limits */
+.limits{background:var(--deep);color:#E9EBF0;border-radius:22px;padding:64px;margin-top:0;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:56px}
+.limits h2{font-size:clamp(2.2rem,4.6vw,3.8rem);color:#fff}
+.limits .lede{margin-top:20px;color:#B3B8C6;font-size:19px;max-width:24em}
+.limits ul{margin:0;padding:0;list-style:none}
+.limits li{padding:18px 0;border-top:1px solid #2B3040;color:#C9CDD8;font-size:16.5px}
+.limits li:first-child{border-top:0;padding-top:0}
+.limits li b{color:#fff;font-weight:600}
+.limits code{font-size:.85em;background:#262B38;padding:2px 6px;border-radius:5px}
+
+/* footer */
+.cta{padding:128px 0 0;text-align:left}
+.cta h2{font-size:clamp(3rem,8vw,7rem);font-weight:800;letter-spacing:-.035em;line-height:.92;max-width:12ch}
+.cta .row{display:flex;gap:14px;flex-wrap:wrap;margin-top:34px;align-items:center}
+footer{margin-top:110px;border-top:1.5px solid var(--ink);padding:30px 0 56px;font-size:15px;color:var(--ink-2)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:14px 34px;align-items:center}
+footer .sp{flex:1}
+footer details{width:100%;margin-top:6px}
+footer summary{cursor:pointer;font-weight:600;color:var(--ink)}
+footer ol{margin:10px 0 0;padding-left:22px}
+footer code{font-size:.88em;background:var(--paper-2);padding:2px 6px;border-radius:5px}
+
+@media (max-width:960px){
+  .nav ul{display:none}.nav .btn.hide-s{display:none}.nav .wrap{justify-content:space-between}
+  .hero-grid{grid-template-columns:minmax(0,1fr);gap:32px}
+  .hero-copy{padding-top:0;order:-1}
+  .hero .term-body{height:auto;min-height:30em}
+  .hero-under,.sec-head,.rule,.guard,.setup,.cfg,.cmds,.limits{grid-template-columns:minmax(0,1fr);gap:30px}
+  .try{grid-template-columns:minmax(0,1fr)}
+  .panel{border-right:0;border-bottom:1.5px solid var(--ink)}
+  .moments{grid-template-columns:minmax(0,1fr)}
+  .moment,.moment:nth-child(even){padding:28px 0 30px;border-left:0}
+  .limits{padding:36px 26px}
+  section{padding-top:88px}
+  .lead{height:72px}
+  dl.keys>div{grid-template-columns:1fr;gap:4px}
+  .code .l.flag::after{display:none}
+}
+@media (max-width:560px){
+  body{font-size:17px}
+  .wrap{padding:0 18px}
+  .hero{padding-top:44px}
+  .term-body{font-size:12px;padding:16px}
+  .endcap{font-size:12px;padding:8px 10px}
+  .tag{font-size:13px;padding:8px 12px 8px 10px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .caret{animation:none}
+  .bar .fill{transition:none}
+}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="agentleash home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2740FF"/><path d="M5 21c7 0 7-10 11-10s4 10 11 10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>
+      agentleash
+    </a>
+    <ul>
+      <li><a href="#rules">Rules</a></li>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#try">Try it</a></li>
+      <li><a href="#setup">Install</a></li>
+      <li><a href="#config">Config</a></li>
+      <li><a href="#limits">Limits</a></li>
+    </ul>
+    <a class="btn" href="https://github.com/rkeshri04/agentleash">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.87 2.34.67.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      GitHub
+    </a>
+  </div>
+</header>
+
+<main id="top">
+<div class="wrap">
+
+  <!-- HERO -->
+  <div class="hero">
+    <h1>Keep your coding agent on a leash.</h1>
+    <div class="hero-grid">
+    <div class="hero-demo">
+    <div class="lead" id="lead" aria-hidden="true">
+      <svg viewBox="0 0 1000 120" preserveAspectRatio="none">
+        <path id="rope" class="rope" d="M0 60 Q500 130 1000 60"/>
+        <path id="stitch" class="stitch" d="M0 60 Q500 130 1000 60"/>
+      </svg>
+      <div class="endcap left">Claude Code</div>
+      <div class="tag" id="tag"><i></i><span id="tagtxt">agent working</span></div>
+      <div class="endcap right">git commit</div>
+    </div>
+
+    <div class="term" role="img" aria-label="Animated terminal. An agent tries to commit a diff that removes an error handler, a test assertion and adds an unused package. agentleash blocks it. The agent fixes the problems and the commit passes.">
+      <div class="term-bar">
+        <span>~/api-service</span><span class="grow"></span>
+        <button type="button" id="replay">Replay</button>
+      </div>
+      <div class="term-body" id="hero-term"></div>
+    </div>
+    </div>
+    <div class="hero-copy">
+      <p class="lede">When Claude Code finishes a turn, agentleash checks the uncommitted changes and <b>sends it back</b> to fix deleted tests, dropped error handling, unused dependencies and oversized diffs.</p>
+      <p class="lede sub">A git pre-commit hook runs the same checks, whichever agent or person made the change.</p>
+      <div class="install" role="group" aria-label="Install command">
+        <span class="p">$</span>
+        <code id="installcmd">uv tool install agentleash-cli</code>
+        <button type="button" data-copy="#installcmd">Copy</button>
+      </div>
+      <p class="install-note">or <a href="#setup">use pipx</a>. Then run <code style="font-family:var(--mono);font-size:.92em">agentleash init</code> inside a git repository.</p>
+      <ul class="facts">
+        <li>Under 100ms</li>
+        <li>No LLM calls, no network</li>
+        <li>Python standard library only</li>
+      </ul>
+    </div>
+    </div>
+  </div>
+
+  <!-- RULES -->
+  <section id="rules">
+    <div class="sec-head">
+      <h2>Three rules for the things agents get wrong.</h2>
+      <p>Plain checks over <code style="font-size:.88em">git diff</code>. Each finding is one line, so an agent can read it and correct itself.</p>
+    </div>
+
+    <div class="rule">
+      <div>
+        <h3>Diff budget <code>budget</code></h3>
+        <p>Fails when added plus removed lines go over <b>max_lines</b> (500), or new files go over <b>max_new_files</b> (10). A diff nobody can review is a diff nobody reviewed.</p>
+        <p class="small">Lockfiles, minified bundles and binaries are never counted. Pure renames are free.</p>
+      </div>
+      <div class="meter">
+        <div class="row"><span>staged changes</span><span><b id="mcount">0</b> of 500 lines</span></div>
+        <div class="bar"><div class="fill" id="mfill"></div><div class="limit"></div></div>
+        <div class="legend"><span>504 added, 45 removed</span><span class="o">49 lines over the limit</span></div>
+      </div>
+    </div>
+
+    <div class="rule">
+      <div>
+        <h3>Deleted safety <code>deleted</code></h3>
+        <p>Fails when a <b>test assertion</b> or <b>error handler</b> is removed with no replacement in the same file, or a top-level Python <code style="font-size:.85em">def</code>/<code style="font-size:.85em">class</code> or JS/TS <code style="font-size:.85em">export</code> disappears.</p>
+        <p class="small">Strings and comments are blanked first, so commenting code out counts as deleting it. Edits and re-indents pass, only a net loss is flagged.</p>
+      </div>
+      <div class="code">
+        <div class="cap">src/api/client.py</div>
+        <pre><span class="l">  def fetch(url):</span><span class="l del flag" data-flag="error handler">-     try:</span><span class="l del">-         return session.get(url, timeout=5)</span><span class="l del">-     except TimeoutError:</span><span class="l del">-         return retry(url)</span><span class="l add">+     return session.get(url)</span><span class="l">  </span><span class="l">  # tests/test_client.py</span><span class="l del flag" data-flag="test check">-     assert response.status == 200</span></pre>
+        <div class="note">[deleted] removed 1 error handling block (except), removed 1 test check (assert)</div>
+      </div>
+    </div>
+
+    <div class="rule">
+      <div>
+        <h3>Unused packages <code>deps</code></h3>
+        <p>Fails when a package added to <b>package.json</b>, <b>requirements*.txt</b> or <b>pyproject.toml</b> is not imported anywhere in your code.</p>
+        <p class="small">Tools you run rather than import, such as pytest, ruff, eslint or typescript, are not reported. Add your own with <code style="font-size:.88em">ignore_deps</code>.</p>
+      </div>
+      <div class="code">
+        <div class="cap">package.json</div>
+        <pre><span class="l">    "dependencies": {</span><span class="l">      "express": "^4.19.2",</span><span class="l add flag" data-flag="no code uses it">+     "dayjs": "^1.11.10"</span><span class="l">    }</span></pre>
+        <div class="note">[deps] package.json:4: added package `dayjs`, but no code uses it</div>
+      </div>
+    </div>
+
+    <div class="langs">
+      <span>Assertions and error handlers are detected in</span>
+      <span class="chip">Python</span><span class="chip">JavaScript</span><span class="chip">TypeScript</span><span class="chip">Vue</span><span class="chip">Svelte</span><span class="chip">Java</span><span class="chip">Kotlin</span><span class="chip">C#</span><span class="chip">PHP</span><span class="chip">Scala</span><span class="chip">Swift</span>
+    </div>
+  </section>
+
+  <!-- HOW -->
+  <section id="how">
+    <div class="sec-head">
+      <h2>It checks at every point where a change can slip through.</h2>
+      <p>Setup is one command. After that you do not have to remember anything.</p>
+    </div>
+    <div class="moments">
+      <div class="moment">
+        <h3>You run git commit</h3>
+        <p>Staged changes are checked. A problem blocks the commit, whoever wrote the code.</p>
+      </div>
+      <div class="moment">
+        <h3>Claude Code finishes a turn</h3>
+        <p>All uncommitted work is checked, new files included. Claude is sent back once to fix blocking problems. If they remain, you are warned.</p>
+      </div>
+      <div class="moment">
+        <h3>Claude skips the hook</h3>
+        <p>Running <code>git commit --no-verify</code> or <code>-n</code> is blocked outright.</p>
+      </div>
+      <div class="moment">
+        <h3>CI or pre-review</h3>
+        <p>Run <code>agentleash check --base origin/main</code> to check every commit since your branch forked.</p>
+      </div>
+    </div>
+
+    <div class="guard">
+      <div>
+        <h3>Weakening the checks asks you first.</h3>
+        <p>An agent that cannot pass a check might try to change the check. Claude Code shows you a permission prompt before it does any of these:</p>
+        <ul>
+          <li>runs a command that sets <code>AGENTLEASH_ALLOW</code> or changes git's <code>core.hooksPath</code></li>
+          <li>edits <code>.agentleash.json</code>, <code>.claude/settings.json</code>, <code>.git/config</code> or the pre-commit hook</li>
+        </ul>
+        <p style="margin-top:16px;font-size:16px">An approval covers that one action. Where nobody can answer, such as <code style="font-size:.88em">claude -p</code>, it is denied.</p>
+      </div>
+      <div class="prompt" role="img" aria-label="Claude Code permission prompt asking to approve raising max_lines from 250 to 1000">
+        <div class="says"><b>A hook says:</b>agentleash: Claude wants to change .agentleash.json, which controls the checks. Approve only if intended.</div>
+        <div class="df"><div class="m">-  "max_lines": 250,</div><div class="p">+  "max_lines": 1000,</div></div>
+        <div class="opt sel"><i>1</i>Yes</div>
+        <div class="opt"><i>2</i>No</div>
+        <div class="opt dark"><i>3</i>Tell Claude what to do instead</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TRY -->
+  <section id="try">
+    <div class="sec-head">
+      <h2>Change the settings and watch the same diff get judged.</h2>
+      <p>This runs the real report format against the sample diff from <code style="font-size:.88em">agentleash demo</code>. Nothing leaves your browser.</p>
+    </div>
+    <div class="try">
+      <div class="panel">
+        <div class="grp">
+          <h4>rules</h4>
+          <p class="hint">block stops the commit, warn only tells you, off skips the rule.</p>
+          <div id="rulectl"></div>
+        </div>
+        <div class="grp">
+          <h4>max_lines</h4>
+          <div class="range"><input id="maxl" type="range" min="100" max="1000" step="50" value="500" aria-label="max_lines"><output id="maxlo">500</output></div>
+        </div>
+        <div class="grp">
+          <h4>AGENTLEASH_ALLOW</h4>
+          <p class="hint">Skip rules for one commit.</p>
+          <div class="allow" id="allowctl"></div>
+        </div>
+      </div>
+      <div class="out">
+        <div class="term-bar"><span>git commit</span></div>
+        <div class="term-body" id="play-out" aria-live="polite"></div>
+        <div class="foot"><span>exit code</span><b id="exitbadge" class="bad">1</b><span class="cmdtxt" id="cmdtxt"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section id="setup">
+    <div class="sec-head">
+      <h2>Install it, run init, forget about it.</h2>
+      <p>agentleash needs Python 3.10 or newer and git. There is nothing else to install.</p>
+    </div>
+    <div class="setup">
+      <ol class="steps">
+        <li>
+          <h3>Install the tool</h3>
+          <p>The hooks call <code>agentleash</code> by name, so keep it on your <code>PATH</code>. A one-off <code>uvx</code> run is not enough. If your shell cannot find it, run <code>uv tool update-shell</code> or <code>pipx ensurepath</code> and open a new terminal.</p>
+        </li>
+        <li>
+          <h3>Set up a repository</h3>
+          <p><code>agentleash init</code> writes the config, the git hook and the Claude Code hooks. It is safe to run again, and it never overwrites your existing hooks or settings. Husky, <code>core.hooksPath</code> and linked worktrees work.</p>
+        </li>
+        <li>
+          <h3>Share it with your team</h3>
+          <p>Commit <code>.agentleash.json</code> and <code>.claude/settings.json</code>. The pre-commit hook lives in each clone, so every contributor runs <code>agentleash init</code> once.</p>
+        </li>
+      </ol>
+      <div>
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected="true" data-tab="t-uv">uv</button>
+          <button role="tab" aria-selected="false" data-tab="t-pipx">pipx</button>
+          <button role="tab" aria-selected="false" data-tab="t-init">agentleash init</button>
+        </div>
+        <div class="tabpanel on" id="t-uv"><div class="term"><div class="term-body"><div class="ln"><span class="g">$</span> uv tool install agentleash-cli</div></div></div></div>
+        <div class="tabpanel" id="t-pipx"><div class="term"><div class="term-body"><div class="ln"><span class="g">$</span> pipx install agentleash-cli</div></div></div></div>
+        <div class="tabpanel" id="t-init"><div class="term"><div class="term-body"><div class="ln"><span class="g">$</span> cd your-project
+<span class="g">$</span> agentleash init
+agentleash init: /path/to/your-project (Python)
+  <span class="g">created</span>   .agentleash.json
+  <span class="g">created</span>   .git/hooks/pre-commit
+  <span class="g">created</span>   .claude/settings.json (Stop and PreToolUse hooks)
+
+<span class="d">To change what gets blocked, edit .agentleash.json:
+  rules          "block" stops the commit, "warn" only tells you, "off" skips
+  max_lines      how many lines one commit may change
+  max_new_files  how many files one commit may add</span>
+
+In your last 100 commits, 8 changed more than 500 lines.
+Half changed 90 or fewer.</div></div></div></div>
+        <div class="aside-note" style="margin-top:22px"><b>Changed your hooks folder later?</b> If you set up Husky or change git's hooks folder after <code>init</code>, run <code>agentleash init</code> again. The old folder is no longer read, so commits would go unchecked without any message.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONFIG -->
+  <section id="config">
+    <div class="sec-head">
+      <h2>One small file. Every key is optional.</h2>
+      <p>Put <code style="font-size:.88em">.agentleash.json</code> in the repository root. An unknown key or a wrong type is an error, so a typo never silently falls back to the defaults.</p>
+    </div>
+    <div class="cfg">
+      <div class="code">
+        <div class="cap">.agentleash.json, with the defaults</div>
+        <pre><span class="l">{</span><span class="l">  <span class="bl">"rules"</span>: {</span><span class="l">    <span class="bl">"budget"</span>: <span class="g">"block"</span>,</span><span class="l">    <span class="bl">"deleted"</span>: <span class="g">"block"</span>,</span><span class="l">    <span class="bl">"deps"</span>: <span class="g">"block"</span></span><span class="l">  },</span><span class="l">  <span class="bl">"max_lines"</span>: <span class="y">500</span>,</span><span class="l">  <span class="bl">"max_new_files"</span>: <span class="y">10</span>,</span><span class="l">  <span class="bl">"budget_ignore"</span>: [],</span><span class="l">  <span class="bl">"ignore_deps"</span>: []</span><span class="l">}</span></pre>
+        <div class="note">Want to hear about unused packages without being stopped? Set <code>{ "rules": { "deps": "warn" } }</code>. Rules you leave out stay at block.</div>
+      </div>
+      <dl class="keys">
+        <div><dt>rules</dt><dd><em>block</em>, <em>warn</em> or <em>off</em> for each rule. Warnings are shown and the commit goes through.</dd></div>
+        <div><dt>max_lines</dt><dd>Most added plus removed lines in one diff.</dd></div>
+        <div><dt>max_new_files</dt><dd>Most newly created files in one diff.</dd></div>
+        <div><dt>budget_ignore</dt><dd>Files that budget does not count, such as <em>["*.md", "docs/*"]</em>. The other rules still check them.</dd></div>
+        <div><dt>ignore_deps</dt><dd>Package names or globs that deps should skip, such as <em>["@acme/*"]</em>.</dd></div>
+      </dl>
+    </div>
+
+    <div class="cmds">
+      <div>
+        <h3>Commands</h3>
+        <table>
+          <tr><td>agentleash check</td><td>Check staged changes (same as <code>--staged</code>).</td></tr>
+          <tr><td>check --unstaged</td><td>Check unstaged edits to tracked files. Untracked files are not included.</td></tr>
+          <tr><td>check --base BRANCH</td><td>Check the commits since HEAD forked from BRANCH, for CI or pre-review.</td></tr>
+          <tr><td>agentleash init</td><td>Set up the config and hooks.</td></tr>
+          <tr><td>agentleash demo</td><td>Print a sample report. Reads no repository.</td></tr>
+        </table>
+      </div>
+      <div>
+        <h3>Exit codes</h3>
+        <table>
+          <tr><td><span class="exitn e0">0</span></td><td>Passed, possibly with warnings, or the failing rules were bypassed.</td></tr>
+          <tr><td><span class="exitn e1">1</span></td><td>A rule at block found a problem.</td></tr>
+          <tr><td><span class="exitn e2">2</span></td><td>Git, configuration or usage error.</td></tr>
+        </table>
+        <p style="font-size:15px;color:var(--ink-2);margin-top:16px">Color is used only in a terminal. Set <code style="font-family:var(--mono);font-size:.9em">NO_COLOR</code> to turn it off.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- LIMITS -->
+  <section id="limits">
+    <div class="limits">
+      <div>
+        <h2>It catches careless changes. It is not a security boundary.</h2>
+        <p class="lede">Knowing what a tool cannot do is part of trusting it. Here is the honest list.</p>
+      </div>
+      <ul>
+        <li><b>An agent with shell access can get around the prompts.</b> They catch the direct routes, not a rewritten config or a command hidden in a script.</li>
+        <li><b>The rules are line-based heuristics, not parsers.</b> Text in multi-line strings or block comments can be read as code.</li>
+        <li><b>They check that something is there, not that it is good.</b> <code>assert True</code> can stand in for a real assertion.</li>
+        <li><b>Moving code to another file counts as deleting it.</b> Bypass <code>deleted</code> for that commit. Renaming a whole file is fine.</li>
+        <li><b>Notebook imports are not seen,</b> and compiled <code>requirements.txt</code> files get their transitive packages flagged. Use <code>ignore_deps</code>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="cta">
+    <h2>Give your agent a shorter leash.</h2>
+    <div class="row">
+      <a class="btn solid" href="https://pypi.org/project/agentleash-cli/">Get it from PyPI</a>
+      <a class="btn" href="https://github.com/rkeshri04/agentleash">Star on GitHub</a>
+      <a class="btn" href="https://github.com/rkeshri04/agentleash/blob/main/architecture.md">Read the architecture</a>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>agentleash is open source under the <a href="https://github.com/rkeshri04/agentleash/blob/main/LICENSE">MIT license</a>.</span>
+    <span class="sp"></span>
+    <a href="https://github.com/rkeshri04/agentleash">GitHub</a>
+    <a href="https://pypi.org/project/agentleash-cli/">PyPI</a>
+    <details>
+      <summary>Uninstall</summary>
+      <ol>
+        <li>Delete the <code># >>> agentleash >>></code> block from your pre-commit hook.</li>
+        <li>Remove the <code>agentleash hook</code> entries from <code>.claude/settings.json</code>.</li>
+        <li>Delete <code>.agentleash.json</code>, then run <code>uv tool uninstall agentleash-cli</code> or <code>pipx uninstall agentleash-cli</code>.</li>
+      </ol>
+    </details>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const sleep = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
+
+  /* ---------- sample diff and report (mirrors `agentleash demo`) ---------- */
+  const RULES = ['budget', 'deleted', 'deps'];
+  const TOTAL = 549;
+  const findings = max => ({
+    budget: TOTAL > max ? [{ loc: '', msg: `${TOTAL} lines changed (+504 -45), limit is ${max} (max_lines); largest: src/api/client.py (534), tests/test_client.py (14), package.json (1)` }] : [],
+    deleted: [
+      { loc: 'src/api/client.py', msg: 'removed 1 error handling block (except): line 42 `except TimeoutError:`' },
+      { loc: 'src/api/client.py', msg: 'removed function or class: close_session (line 58)' },
+      { loc: 'tests/test_client.py', msg: 'removed 2 test checks (assert): line 18 `assert response.status == 200`, line 31 `with pytest.raises(TimeoutError):`' }
+    ],
+    deps: [{ loc: 'package.json:4', msg: 'added package `dayjs`, but no code uses it' }]
+  });
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const quoteList = a => a.length < 2 ? a.map(x => `"${x}"`).join('') : a.slice(0, -1).map(x => `"${x}"`).join(', ') + ` and "${a[a.length - 1]}"`;
+  const fline = (rule, f, warn) => {
+    const tag = `<span class="${warn ? 'y' : 'r'}">[${rule}]</span>`;
+    const w = warn ? ' <span class="y">(warning)</span>' : '';
+    const loc = f.loc ? ` ${esc(f.loc)}:` : '';
+    return `<div class="ln">${tag}${w}${loc} ${esc(f.msg)}</div>`;
+  };
+
+  function report({ levels, max, allow, brief = false }) {
+    const all = findings(max);
+    const bypassed = RULES.filter(r => allow.includes(r));
+    const live = RULES.filter(r => !allow.includes(r) && levels[r] !== 'off');
+    const fail = live.filter(r => levels[r] === 'block' && all[r].length);
+    const warn = live.filter(r => levels[r] === 'warn' && all[r].length);
+    const violations = fail.flatMap(r => all[r].map(f => [r, f]));
+    const warnings = warn.flatMap(r => all[r].map(f => [r, f]));
+    let h = '';
+    if (bypassed.length) h += `<div class="ln"><span class="y">[BYPASSED]</span> ${bypassed.join(', ')}: not checked (AGENTLEASH_ALLOW)</div>`;
+    let exit = 0;
+    if (violations.length) {
+      exit = 1;
+      h += `<div class="ln"><span class="r hl">agentleash: blocked, ${plural(violations.length, 'problem')} in staged changes</span></div>`;
+      h += violations.map(([r, f]) => fline(r, f, false)).join('');
+      h += warnings.map(([r, f]) => fline(r, f, true)).join('');
+      const allowVal = RULES.filter(r => fail.includes(r) || bypassed.includes(r)).join(',');
+      const one = violations.length === 1;
+      if (!brief) h += `<div class="ln d">Fix ${one ? 'it' : 'them'}, or if this is intended:\n  this commit only:  AGENTLEASH_ALLOW=${allowVal} git commit\n  this project:      set ${quoteList(fail)} to "warn" or "off" under "rules" in .agentleash.json\nAgents: ask the user before doing either.</div>`;
+    } else if (!live.length) {
+      h += `<div class="ln y">agentleash: every rule is off or bypassed, nothing was checked</div>`;
+    } else {
+      const extra = warnings.length ? ` with ${plural(warnings.length, 'warning')}` : '';
+      h += `<div class="ln"><span class="${warnings.length ? 'y' : 'g'} hl">agentleash: passed${extra}</span>, 3 files (+504 -45) in staged changes</div>`;
+      h += warnings.map(([r, f]) => fline(r, f, true)).join('');
+    }
+    return { html: h, exit };
+  }
+
+  /* ---------- cord ---------- */
+  const rope = $('#rope'), stitch = $('#stitch'), tag = $('#tag'), tagtxt = $('#tagtxt');
+  let slack = 70, target = 70, vel = 0, raf = 0;
+  function drawCord() {
+    const d = `M0 60 Q500 ${60 + slack * 2} 1000 60`;
+    rope.setAttribute('d', d); stitch.setAttribute('d', d);
+    tag.style.top = `${(60 + slack) / 120 * 100}%`;
+  }
+  function tick() {
+    vel += (target - slack) * 0.12; vel *= 0.8; slack += vel;
+    drawCord();
+    if (Math.abs(vel) > .02 || Math.abs(target - slack) > .05) raf = requestAnimationFrame(tick); else { slack = target; drawCord(); raf = 0; }
+  }
+  function setCord(state) {
+    const map = { working: [50, '', 'agent working'], blocked: [0, 'bad', 'blocked'], passed: [26, 'ok', 'passed'] };
+    const [t, cls, txt] = map[state];
+    tag.className = 'tag ' + cls; tagtxt.textContent = txt; target = t;
+    if (reduce) { slack = t; drawCord(); return; }
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+  drawCord();
+
+  /* ---------- hero replay ---------- */
+  const term = $('#hero-term');
+  let runId = 0;
+  const add = html => { const d = document.createElement('div'); d.innerHTML = html; term.appendChild(d.firstElementChild || d); return d; };
+  async function type(el, text, speed) {
+    for (const ch of text) { el.insertAdjacentText('beforeend', ch); await sleep(speed); }
+  }
+  async function play() {
+    const id = ++runId; const live = () => id === runId;
+    term.innerHTML = ''; setCord('working');
+    const a1 = add('<div class="ln agent"><b>Claude</b> <span></span></div>').firstElementChild || term.lastElementChild;
+    const s1 = term.lastElementChild.querySelector('span');
+    await sleep(700); if (!live()) return;
+    await type(s1, 'Refactoring the API client. Added retries, cleaned out the old handlers and tests.', 30); if (!live()) return;
+    await sleep(1100);
+    const c1 = add('<div class="ln cmd"><span class="p">$</span> <span class="t"></span><span class="caret"></span></div>');
+    const t1 = term.lastElementChild.querySelector('.t');
+    await type(t1, 'git commit -m "refactor api client"', 65); if (!live()) return;
+    await sleep(900);
+    term.lastElementChild.querySelector('.caret').remove();
+    const first = report({ levels: { budget: 'block', deleted: 'block', deps: 'block' }, max: 500, allow: [], brief: true });
+    const tmp = document.createElement('div'); tmp.innerHTML = first.html;
+    for (const row of [...tmp.children]) { term.appendChild(row); await sleep(450); if (!live()) return; }
+    add('<div class="exit bad">exit 1, commit blocked</div>'); setCord('blocked');
+    await sleep(3600); if (!live()) return;
+    add('<div class="ln agent"><b>Claude</b> <span></span></div>');
+    const s2 = term.lastElementChild.querySelector('span');
+    await type(s2, 'Restoring the TimeoutError handler, close_session and the status assert. Removing dayjs.', 30); if (!live()) return;
+    await sleep(1100);
+    add('<div class="ln cmd"><span class="p">$</span> <span class="t"></span><span class="caret"></span></div>');
+    const t2 = term.lastElementChild.querySelector('.t');
+    await type(t2, 'git commit -m "add retry to api client"', 65); if (!live()) return;
+    await sleep(900);
+    term.lastElementChild.querySelector('.caret').remove();
+    add('<div class="ln"><span class="g hl">agentleash: passed</span>, 2 files (+38 -9) in staged changes</div>');
+    add('<div class="exit ok">exit 0, committed</div>'); setCord('passed');
+  }
+  function showFinal() {
+    runId++;
+    term.innerHTML = '';
+    const first = report({ levels: { budget: 'block', deleted: 'block', deps: 'block' }, max: 500, allow: [], brief: true });
+    term.innerHTML = '<div class="ln agent"><b>Claude</b> <span>Refactoring the API client. Added retries, cleaned out the old handlers and tests.</span></div><div class="ln cmd"><span class="p">$</span> git commit -m "refactor api client"</div>' + first.html + '<div class="exit bad">exit 1, commit blocked</div>';
+    setCord('blocked');
+  }
+  $('#replay').addEventListener('click', () => reduce ? showFinal() : play());
+  reduce ? showFinal() : play();
+
+  $$('a[href^="http"]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+
+  /* ---------- copy ---------- */
+  $$('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+    const text = $(b.dataset.copy).textContent.trim();
+    try { await navigator.clipboard.writeText(text); } catch {
+      const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    const old = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = old, 1400);
+  }));
+
+  /* ---------- budget meter ---------- */
+  const mfill = $('#mfill'), mcount = $('#mcount');
+  new IntersectionObserver((es, o) => {
+    if (!es[0].isIntersecting) return; o.disconnect();
+    mfill.style.width = '100%';
+    if (reduce) { mcount.textContent = TOTAL; return; }
+    const t0 = performance.now();
+    (function step(t) { const p = Math.min(1, (t - t0) / 1400); mcount.textContent = Math.round(TOTAL * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); })(t0);
+  }, { threshold: .5 }).observe($('.meter'));
+
+  /* ---------- playground ---------- */
+  const levels = { budget: 'block', deleted: 'block', deps: 'block' };
+  const allow = new Set();
+  let max = 500;
+  const rulectl = $('#rulectl'), allowctl = $('#allowctl');
+  RULES.forEach(r => {
+    const row = document.createElement('div'); row.className = 'rl';
+    row.innerHTML = `<code>${r}</code><div class="seg" role="group" aria-label="${r} level">${['block', 'warn', 'off'].map(v => `<button type="button" data-v="${v}" aria-pressed="${v === 'block'}">${v}</button>`).join('')}</div>`;
+    row.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      levels[r] = b.dataset.v;
+      $$('button', row).forEach(x => x.setAttribute('aria-pressed', x === b));
+      renderPlay();
+    });
+    rulectl.appendChild(row);
+    const lab = document.createElement('label');
+    lab.innerHTML = `<input type="checkbox" value="${r}">${r}`;
+    lab.firstChild.addEventListener('change', e => { e.target.checked ? allow.add(r) : allow.delete(r); renderPlay(); });
+    allowctl.appendChild(lab);
+  });
+  $('#maxl').addEventListener('input', e => { max = +e.target.value; $('#maxlo').textContent = max; renderPlay(); });
+  function renderPlay() {
+    const a = RULES.filter(r => allow.has(r));
+    const res = report({ levels, max, allow: a });
+    $('#play-out').innerHTML = `<div class="ln"><span class="g">$</span> ${a.length ? 'AGENTLEASH_ALLOW=' + a.join(',') + ' ' : ''}git commit -m "refactor api client"</div><div style="height:.7em"></div>` + res.html;
+    const eb = $('#exitbadge'); eb.textContent = res.exit; eb.className = res.exit ? 'bad' : 'ok';
+    $('#cmdtxt').textContent = res.exit ? 'commit blocked' : 'commit goes through';
+  }
+  renderPlay();
+
+  /* ---------- tabs ---------- */
+  $$('.tabs button').forEach(b => b.addEventListener('click', () => {
+    $$('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
+    $$('.tabpanel').forEach(p => p.classList.toggle('on', p.id === b.dataset.tab));
+  }));
+})();
+</script>
+</body>
+</html>
