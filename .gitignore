@@ -8,3 +8,8 @@ htmlcov/
 dist/
 build/
 .DS_Store
+packaging/npm/python/
+packaging/npm/README.md
+packaging/npm/LICENSE
+*.tgz
+node_modules/

@@ -1,9 +1,26 @@
 {
   "name": "agentleash-cli",
-  "version": "1.0.1",
+  "version": "1.0.2-rc.1",
   "description": "Deterministic guardrail that stops AI coding agents from shipping bloated or destructive diffs.",
   "license": "MIT",
-  "private": true,
+  "bin": {
+    "agentleash": "bin/agentleash.js"
+  },
+  "files": [
+    "bin",
+    "python",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": ["git", "guardrail", "ai", "claude-code", "pre-commit", "diff"],
+  "homepage": "https://github.com/rkeshri04/agentleash",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rkeshri04/agentleash.git"

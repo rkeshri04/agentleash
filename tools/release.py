@@ -4,12 +4,14 @@
   python3 tools/release.py check [--tag v1.2.3]   fail if any file drifts
   python3 tools/release.py stamp                  rewrite every file to match
   python3 tools/release.py version                print the pyproject.toml version
+  python3 tools/release.py bundle-npm             copy the Python source into packaging/npm
 """
 
 from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -94,17 +96,34 @@ def stamp(root: Path) -> list[str]:
     return changed
 
 
+def bundle_npm(root: Path) -> Path:
+    """Copy the Python source, README and LICENSE into the npm package directory."""
+    npm = root / "packaging" / "npm"
+    dest = npm / "python" / "agentleash"
+    if dest.parent.exists():
+        shutil.rmtree(dest.parent)
+    shutil.copytree(root / "src" / "agentleash", dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    for name in ("README.md", "LICENSE"):
+        shutil.copy(root / name, npm / name)
+    return npm
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     check_cmd = sub.add_parser("check", help="exit 1 if any file differs from pyproject.toml")
     check_cmd.add_argument("--tag", help="release tag that must equal v<version>")
     sub.add_parser("version", help="print the pyproject.toml version")
+    sub.add_parser("bundle-npm", help="copy the Python source into packaging/npm for publishing")
     sub.add_parser("stamp", help="write the pyproject.toml version into every file")
     args = parser.parse_args(argv)
 
     if args.command == "version":
         print(read_project_version())
+        return 0
+
+    if args.command == "bundle-npm":
+        print(f"bundled into {bundle_npm(ROOT).relative_to(ROOT)}")
         return 0
 
     if args.command == "stamp":

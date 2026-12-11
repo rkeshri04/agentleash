@@ -66,6 +66,77 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  build-npm:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python3 tools/release.py bundle-npm
+      - name: Pack
+        working-directory: packaging/npm
+        run: npm pack --pack-destination "$RUNNER_TEMP/npm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm
+          path: ${{ runner.temp }}/npm/*.tgz
+          if-no-files-found: error
+
+  test-npm:
+    # Runs the packed tarball through each JS runner on every OS.
+    needs: build-npm
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        runner: [npx, pnpm, yarn]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm
+          path: npm/
+      - name: Install the tarball with ${{ matrix.runner }}
+        run: |
+          # Outside the checkout, so "check" sees no git repository.
+          mkdir "$RUNNER_TEMP/smoke" && cd "$RUNNER_TEMP/smoke"
+          tarball=$(ls "$GITHUB_WORKSPACE"/npm/*.tgz)
+          case "${{ matrix.runner }}" in
+            npx) npm init -y >/dev/null && npm install "$tarball" && run="npx --no-install agentleash" ;;
+            pnpm) npm install -g pnpm && pnpm init >/dev/null && pnpm add "$tarball" && run="pnpm exec agentleash" ;;
+            yarn) npm install -g yarn && yarn init -y >/dev/null && yarn add "$tarball" && run="yarn agentleash" ;;
+          esac
+          echo "RUN=$run" >> "$GITHUB_ENV"
+      - name: Demo, version and exit codes
+        working-directory: ${{ runner.temp }}/smoke
+        env:
+          AGENTLEASH_RUNNER: python
+        run: |
+          $RUN demo >/dev/null
+          want="agentleash $(python "$GITHUB_WORKSPACE/tools/release.py" version)"
+          test "$($RUN --version)" = "$want"
+          set +e; $RUN check >/dev/null 2>&1; code=$?; set -e
+          test "$code" = 2
+      - name: Startup overhead
+        working-directory: ${{ runner.temp }}/smoke
+        env:
+          AGENTLEASH_RUNNER: python
+        run: |
+          time (python -m agentleash --version >/dev/null)
+          time ($RUN --version >/dev/null)
+
   publish-pypi:
     # Trusted publishing: no token is stored; PyPI trusts this workflow and environment.
     if: github.ref_type == 'tag'
@@ -82,6 +153,31 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-npm:
+    # Needs the NPM_TOKEN repository secret (an npm automation token).
+    if: github.ref_type == 'tag'
+    needs: [test-npm, publish-pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm
+          path: npm/
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          tag=latest
+          case "$GITHUB_REF_NAME" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) tag=next ;; esac
+          npm publish npm/*.tgz --tag "$tag"
 
   github-release:
     if: github.ref_type == 'tag'
