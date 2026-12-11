@@ -56,10 +56,11 @@ def test_stamp_fixes_drift_and_is_idempotent(tree: Path):
 def test_stamp_touches_only_the_version(tree: Path):
     formula = tree / "packaging/homebrew/agentleash-cli.rb"
     before = formula.read_text(encoding="utf-8")
+    current = release.read_project_version(tree)
     set_version(tree, "2.3.4")
     release.stamp(tree)
     assert formula.read_text(encoding="utf-8") == before.replace(
-        "agentleash_cli-1.0.1.tar.gz", "agentleash_cli-2.3.4.tar.gz"
+        f"agentleash_cli-{current}.tar.gz", "agentleash_cli-2.3.4.tar.gz"
     )
 
 
