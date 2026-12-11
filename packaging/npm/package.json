@@ -1,0 +1,11 @@
+{
+  "name": "agentleash-cli",
+  "version": "1.0.1",
+  "description": "Deterministic guardrail that stops AI coding agents from shipping bloated or destructive diffs.",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rkeshri04/agentleash.git"
+  }
+}

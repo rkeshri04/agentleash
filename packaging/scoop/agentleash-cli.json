@@ -1,0 +1,6 @@
+{
+  "version": "1.0.1",
+  "description": "Deterministic guardrail that stops AI coding agents from shipping bloated or destructive diffs.",
+  "homepage": "https://github.com/rkeshri04/agentleash",
+  "license": "MIT"
+}
