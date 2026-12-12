@@ -269,16 +269,12 @@ jobs:
       - name: Build the .deb and .rpm
         run: |
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
-          mkdir completions
-          for shell in bash zsh fish; do
-            PYTHONPATH=src python -m agentleash completions "$shell" > "completions/$shell"
-          done
-          mv completions/bash completions/agentleash.bash
-          mv completions/zsh completions/_agentleash
-          mv completions/fish completions/agentleash.fish
+          mkdir stage
+          cp packages/*.pyz stage/agentleash
+          PYTHONPATH=src python -m agentleash completions bash > stage/agentleash.bash
+          PYTHONPATH=src python -m agentleash completions zsh > stage/_agentleash
+          PYTHONPATH=src python -m agentleash completions fish > stage/agentleash.fish
           export VERSION=$(python tools/release.py version --semver)
-          export PYZ=$(ls "$PWD"/packages/*.pyz)
-          export COMPLETIONS="$PWD/completions"
           for format in deb rpm; do
             "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm/nfpm.yaml -p "$format" -t packages/
           done
