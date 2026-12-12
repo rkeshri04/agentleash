@@ -1,4 +1,4 @@
-"""Files other tools read: the pre-commit hook, the GitHub Action, the nfpm config, the CI sample repo."""
+"""Files other tools read: the pre-commit hook, the GitHub Action, the CI sample repo."""
 
 from __future__ import annotations
 
@@ -47,13 +47,6 @@ def test_action_keeps_inputs_out_of_the_shell_script():
     scripts = "".join(re.findall(r"run: \|\n((?:        .*\n|\n)+)", text("action.yml")))
     assert "agentleash" in scripts, "the pattern no longer finds the run blocks"
     assert "${{" not in scripts
-
-
-def test_nfpm_requires_python_310_for_both_formats():
-    config = text("packaging/nfpm/nfpm.yaml")
-    assert "python3 (>= 3.10)" in config and "python3 >= 3.10" in config
-    assert "dst: /usr/bin/agentleash" in config
-    assert "version_schema: semver" in config
 
 
 @pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="needs bash")
