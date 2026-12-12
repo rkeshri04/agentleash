@@ -1,6 +1,6 @@
 {
   "name": "agentleash-cli",
-  "version": "1.0.3-rc.2",
+  "version": "1.0.3",
   "description": "Deterministic guardrail that stops AI coding agents from shipping bloated or destructive diffs.",
   "license": "MIT",
   "bin": {
