@@ -64,6 +64,8 @@ An approval covers that one action; the next attempt asks again. Where nobody ca
 
 `init` is safe to run again. It keeps your existing config, pre-commit hook and Claude Code settings, and reports any file it cannot change safely instead of overwriting it. Husky, `core.hooksPath` and linked worktrees are supported.
 
+With lefthook or the pre-commit framework, which regenerate git's hook, `init` leaves their files alone and prints the exact lines to add to `lefthook.yml` (or `.toml`, `.json`) or `.pre-commit-config.yaml`. Run `agentleash doctor` afterwards to confirm commits are checked.
+
 **If you set up Husky or change git's hooks folder later, run `agentleash init` again.** The check stays in the old folder, which git no longer reads, so commits go unchecked without any message. In Claude Code you are warned about this at the end of a turn.
 
 Commit `.agentleash.json` and `.claude/settings.json` to share the setup. The pre-commit hook lives in your local clone, so unless your hooks directory is committed (as with Husky), each contributor runs `agentleash init` once.
@@ -113,7 +115,10 @@ Skipped rules are always announced with a `[BYPASSED]` line. When Claude Code ru
 | `agentleash check` | Check staged changes (same as `--staged`). |
 | `agentleash check --unstaged` | Check unstaged edits to tracked files. Untracked files are not included. |
 | `agentleash check --base BRANCH` | Check the commits since `HEAD` forked from `BRANCH`, for CI or pre-review. |
+| `agentleash check --json` | Print the result as JSON on stdout, for CI. Exit codes do not change. |
 | `agentleash init` | Set up the config and hooks. |
+| `agentleash doctor` | Check the install, config and hooks, and print the fix for each problem. Exits `0` healthy, `1` problems, `2` git error. |
+| `agentleash completions bash\|zsh\|fish` | Print a shell completion script. |
 | `agentleash demo` | Print a sample report. |
 
 | Exit code | Meaning |

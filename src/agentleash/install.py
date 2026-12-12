@@ -13,13 +13,21 @@ from pathlib import Path
 
 from agentleash.claude_hooks import PRE_BASH_COMMAND, PRE_EDIT_COMMAND, STOP_COMMAND
 from agentleash.config import CONFIG_FILE, Config, ConfigError, load_config
-from agentleash.git import RUNS_CHECK, GitError, git_path, pre_commit_path
+from agentleash.git import (
+    RUNS_CHECK,
+    GitError,
+    git_path,
+    hook_managers,
+    pre_commit_path,
+    script_runs_check,
+)
 from agentleash.snapshot import open_snapshot
 
 CREATED = "created"
 UPDATED = "updated"
 UNCHANGED = "unchanged"
 FAILED = "failed"
+MANUAL = "manual"  # Needs an edit only the user can make; the snippet says which.
 
 SETTINGS_FILE = ".claude/settings.json"
 PRE_COMMIT_BLOCK = (
@@ -31,6 +39,22 @@ PRE_COMMIT_BLOCK = (
 _SHELL_SHEBANG = re.compile(
     rb"#![ \t]*(?:\S*/)?(?:env[ \t]+(?:-S[ \t]+)?)?(?:ba|da|k|z|a)?sh(?:\s|$)"
 )
+_CHECK_COMMAND = "agentleash check --staged"
+_PRE_COMMIT_SNIPPET = f"""\
+- repo: local
+  hooks:
+    - id: agentleash
+      name: agentleash
+      entry: {_CHECK_COMMAND}
+      language: system
+      pass_filenames: false
+      always_run: true"""
+_LEFTHOOK_SNIPPETS = {
+    ".yml": f"pre-commit:\n  commands:\n    agentleash:\n      run: {_CHECK_COMMAND}",
+    ".toml": f'[pre-commit.commands.agentleash]\nrun = "{_CHECK_COMMAND}"',
+    ".json": f'{{"pre-commit": {{"commands": {{"agentleash": {{"run": "{_CHECK_COMMAND}"}}}}}}}}',
+}
+_LEFTHOOK_SNIPPETS[".yaml"] = _LEFTHOOK_SNIPPETS[".yml"]
 _STACK_MARKERS = {
     "Python": ("pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"),
     "JavaScript": ("package.json",),
@@ -50,6 +74,7 @@ class Step:
     status: str
     path: str
     detail: str = ""
+    snippet: str = ""  # Text for the user to add by hand, for the manual status.
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +84,7 @@ class InitResult:
     steps: tuple[Step, ...]
 
 
-class _Refused(Exception):
+class _Refused(ValueError):
     """A file cannot be changed safely."""
 
 
@@ -67,12 +92,38 @@ def init_repository(cwd: str | os.PathLike[str] | None = None) -> InitResult:
     """Set up agentleash in the repository containing cwd, keeping what exists."""
     root = open_snapshot(cwd=cwd).root
     hook = pre_commit_path(root)
+    managers = hook_managers(root)
+    if managers:
+        commit_steps = tuple(
+            _attempt(config, lambda m=manager, c=config: _hand_to_manager(root, m, c))
+            for manager, config in managers
+        )
+    else:
+        commit_steps = (
+            _attempt(_display(hook, root), lambda: _install_pre_commit(root, hook)),
+        )
     steps = (
         _attempt(CONFIG_FILE, lambda: _write_config(root)),
-        _attempt(_display(hook, root), lambda: _install_pre_commit(root, hook)),
+        *commit_steps,
         _attempt(SETTINGS_FILE, lambda: _merge_settings(root)),
     )
     return InitResult(root, detect_stacks(root), steps)
+
+
+def missing_claude_hooks(root: Path) -> list[str]:
+    """Name the agentleash hooks that .claude/settings.json lacks; ValueError if it is unusable."""
+    path = (root / SETTINGS_FILE).resolve()
+    hooks = _load_settings(path).get("hooks", {})
+    if not isinstance(hooks, dict):
+        raise _Refused('"hooks" is not an object')
+    missing = []
+    for event, command, _, _ in _CLAUDE_HOOKS:
+        groups = hooks.get(event, [])
+        if not isinstance(groups, list):
+            raise _Refused(f'"hooks.{event}" is not a list')
+        if not _runs(groups, command):
+            missing.append(command.rsplit(" ", 1)[-1])
+    return missing
 
 
 def detect_stacks(root: Path) -> tuple[str, ...]:
@@ -84,13 +135,13 @@ def detect_stacks(root: Path) -> tuple[str, ...]:
     )
 
 
-def _attempt(path: str, action: Callable[[], tuple[str, str]]) -> Step:
+def _attempt(path: str, action: Callable[[], tuple[str, ...]]) -> Step:
     # One unusable file must not stop the other two from being installed.
     try:
-        status, detail = action()
-    except (_Refused, ConfigError, GitError, OSError, ValueError) as error:
+        status, detail, *snippet = action()
+    except (ConfigError, GitError, OSError, ValueError) as error:
         return Step(FAILED, path, str(error))
-    return Step(status, path, detail)
+    return Step(status, path, detail, *snippet)
 
 
 def _write_config(root: Path) -> tuple[str, str]:
@@ -102,8 +153,23 @@ def _write_config(root: Path) -> tuple[str, str]:
     return CREATED, ""
 
 
+def _hand_to_manager(root: Path, manager: str, config: str) -> tuple[str, str, str]:
+    # The manager regenerates the git hook, so an edit there would be lost. The
+    # manager's own config is not rewritten either: merging into a user's YAML,
+    # TOML or JSON without a parser risks breaking it, so the user gets the lines.
+    if b"agentleash" in (root / config).read_bytes() or script_runs_check(root):
+        return UNCHANGED, "", ""
+    if manager == "pre-commit":
+        where = "under `repos:`"
+        snippet = _PRE_COMMIT_SNIPPET
+    else:
+        where = "merging with any pre-commit section, then run `lefthook install`"
+        snippet = _LEFTHOOK_SNIPPETS[Path(config).suffix]
+    return MANUAL, f"{manager} runs your commit hook; add this to {config}, {where}", snippet
+
+
 def _install_pre_commit(root: Path, path: Path) -> tuple[str, str]:
-    command = "agentleash check --staged"
+    command = _CHECK_COMMAND
     common = root / git_path(root, "--git-common-dir")
     if not _is_within(path.parent, root, common):
         raise _Refused(
@@ -147,14 +213,8 @@ def _install_pre_commit(root: Path, path: Path) -> tuple[str, str]:
     return UPDATED, detail
 
 
-def _merge_settings(root: Path) -> tuple[str, str]:
-    # Resolved, so that replacing the file keeps a symlink pointing at it.
-    path = (root / SETTINGS_FILE).resolve()
-    if not _is_within(path, root):
-        raise _Refused("resolves to a file outside this repository")
-
-    existed = path.exists()
-    text = path.read_text(encoding="utf-8-sig") if existed else ""
+def _load_settings(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
     try:
         settings = (
             json.loads(text, object_pairs_hook=_unique_keys) if text.strip() else {}
@@ -163,6 +223,17 @@ def _merge_settings(root: Path) -> tuple[str, str]:
         raise _Refused(f"is not valid JSON, left untouched: {error}") from error
     if not isinstance(settings, dict):
         raise _Refused("does not contain a JSON object, left untouched")
+    return settings
+
+
+def _merge_settings(root: Path) -> tuple[str, str]:
+    # Resolved, so that replacing the file keeps a symlink pointing at it.
+    path = (root / SETTINGS_FILE).resolve()
+    if not _is_within(path, root):
+        raise _Refused("resolves to a file outside this repository")
+
+    existed = path.exists()
+    settings = _load_settings(path)
     hooks = settings.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise _Refused('"hooks" is not an object, left untouched')

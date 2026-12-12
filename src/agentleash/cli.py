@@ -13,6 +13,8 @@ from agentleash.formatter import (
     format_history,
     format_init_header,
     format_init_hint,
+    format_json,
+    format_json_error,
     format_report,
     format_step,
     use_color,
@@ -70,6 +72,11 @@ def _build_parser() -> argparse.ArgumentParser:
         type=_branch,
         help="check the commits since HEAD forked from BRANCH",
     )
+    check.add_argument(
+        "--json",
+        action="store_true",
+        help="print the result as JSON on stdout (errors still go to stderr)",
+    )
     check.set_defaults(run=_check)
 
     init = commands.add_parser(
@@ -80,6 +87,26 @@ def _build_parser() -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     init.set_defaults(run=_init)
+
+    doctor = commands.add_parser(
+        "doctor",
+        help="check that agentleash is installed and wired into commits",
+        description="Check git, Python, the agentleash command, the config file and "
+        "the commit and Claude Code hooks, and print the fix for each problem. "
+        "Exit codes: 0 healthy, 1 problems found, 2 git error.",
+        allow_abbrev=False,
+    )
+    doctor.set_defaults(run=_doctor)
+
+    completions = commands.add_parser(
+        "completions",
+        help="print a shell completion script",
+        description="Print a completion script, for example: "
+        "agentleash completions zsh > ~/.zfunc/_agentleash",
+        allow_abbrev=False,
+    )
+    completions.add_argument("shell", choices=("bash", "zsh", "fish"))
+    completions.set_defaults(run=_completions)
 
     demo = commands.add_parser(
         "demo",
@@ -113,10 +140,35 @@ def _check(args: argparse.Namespace) -> int:
         report, files = check_repository(mode, base=args.base)
     except (GitError, ConfigError) as error:
         print(format_error(str(error), color=use_color(sys.stderr)), file=sys.stderr)
+        if args.json:
+            print(format_json_error(str(error)))
         return EXIT_ERROR
 
-    print(format_report(report, files, source, color=use_color(sys.stdout)))
+    if args.json:
+        print(format_json(report, files, source))
+    else:
+        print(format_report(report, files, source, color=use_color(sys.stdout)))
     return EXIT_VIOLATION if report.violations else EXIT_PASS
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    from agentleash.doctor import run_doctor
+    from agentleash.formatter import format_doctor
+
+    try:
+        root, checks = run_doctor()
+    except GitError as error:
+        print(format_error(str(error), color=use_color(sys.stderr)), file=sys.stderr)
+        return EXIT_ERROR
+    print(format_doctor(root, checks, color=use_color(sys.stdout)))
+    return EXIT_VIOLATION if any(not check.ok for check in checks) else EXIT_PASS
+
+
+def _completions(args: argparse.Namespace) -> int:
+    from agentleash.completions import render
+
+    sys.stdout.write(render(args.shell))
+    return EXIT_PASS
 
 
 def _init(args: argparse.Namespace) -> int:
@@ -142,7 +194,8 @@ def _init(args: argparse.Namespace) -> int:
             color = use_color(sys.stderr)
             print(format_error(message, color=color), file=sys.stderr)
         else:
-            print(format_step(step.status, step.path, step.detail, color=shown))
+            line = format_step(step.status, step.path, step.detail, step.snippet, color=shown)
+            print(line)
     if not failed:
         config = load_config(result.root)
         sizes = commit_sizes(result.root, config.budget_ignore)

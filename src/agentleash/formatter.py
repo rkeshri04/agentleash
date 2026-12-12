@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from agentleash.config import ALLOW_VARIABLE, CONFIG_FILE, RULES
 from agentleash.diff_parser import FileDiff
 from agentleash.rules import Report, Violation
+
+if TYPE_CHECKING:
+    from agentleash.doctor import Check
+
+JSON_VERSION = 1  # Bump when a key is removed or changes meaning; adding keys is not a change.
 
 _BOLD = "1"
 _DIM = "2"
@@ -48,7 +53,7 @@ def format_report(
         lines.append(_paint(_advice(report, for_agent), _DIM, color))
     elif len(report.bypassed) == len(RULES):
         lines.append("agentleash: every rule is bypassed, nothing was checked")
-    elif set(report.bypassed) | set(report.disabled) == set(RULES):
+    elif nothing_checked(report):
         lines.append("agentleash: every rule is off or bypassed, nothing was checked")
     else:
         warned = len(report.warnings)
@@ -58,6 +63,53 @@ def format_report(
         if warned:
             lines.append(format_findings(report, color=color))
     return "\n".join(lines)
+
+
+def nothing_checked(report: Report) -> bool:
+    """Whether every rule is off or bypassed, so a pass would mean nothing."""
+    return set(report.bypassed) | set(report.disabled) == set(RULES)
+
+
+def format_json(report: Report, files: Sequence[FileDiff], source: str) -> str:
+    """Render a report as one JSON object, for CI and other programs."""
+    import json
+
+    def finding(violation: Violation) -> dict[str, object]:
+        return {
+            "rule": violation.rule,
+            "file": violation.file,
+            "line": violation.line,
+            "message": violation.message,
+        }
+
+    if report.violations:
+        status = "blocked"
+    elif nothing_checked(report):
+        status = "unchecked"
+    else:
+        status = "passed"
+    return json.dumps(
+        {
+            "version": JSON_VERSION,
+            "status": status,
+            "source": source,
+            "files": len(files),
+            "added": sum(len(f.added) for f in files),
+            "removed": sum(len(f.removed) for f in files),
+            "violations": [finding(v) for v in report.violations],
+            "warnings": [finding(v) for v in report.warnings],
+            "bypassed": list(report.bypassed),
+            "disabled": list(report.disabled),
+        },
+        indent=2,
+    )
+
+
+def format_json_error(message: str) -> str:
+    """Render a git or configuration failure as JSON."""
+    import json
+
+    return json.dumps({"version": JSON_VERSION, "status": "error", "error": message}, indent=2)
 
 
 def format_findings(report: Report, *, color: bool = False) -> str:
@@ -81,13 +133,34 @@ def format_init_header(
     return f"{title} {_printable(os.fspath(root))} {_paint(f'({stack})', _DIM, color)}"
 
 
-def format_step(status: str, path: str, detail: str = "", *, color: bool = False) -> str:
-    """Render what init did to one file."""
-    code = _DIM if status == "unchanged" else _GREEN
+def format_step(
+    status: str, path: str, detail: str = "", snippet: str = "", *, color: bool = False
+) -> str:
+    """Render what init did to one file, with any text the user must add by hand."""
+    code = {"unchanged": _DIM, "manual": _YELLOW}.get(status, _GREEN)
     line = f"  {_paint(f'{status:<9}', code, color)} {_printable(path)}"
     if detail:
         line += f" {_paint(f'({_printable(detail)})', _DIM, color)}"
+    if snippet:
+        body = "\n".join(f"      {_printable(row)}" for row in snippet.splitlines())
+        line += f"\n\n{body}\n"
     return line
+
+
+def format_doctor(root: os.PathLike[str], checks: Sequence[Check], *, color: bool = False) -> str:
+    """Render each doctor check on one line, with its fix underneath when it failed."""
+    lines = []
+    for check in checks:
+        tag = _paint("[ok]", _GREEN, color) if check.ok else _paint("[problem]", _RED, color)
+        lines.append(f"{tag} {check.name}: {_printable(check.detail)}")
+        if check.fix:
+            lines.append(f"    fix: {_printable(check.fix)}")
+    problems = sum(not check.ok for check in checks)
+    if problems:
+        summary = _paint(f"agentleash doctor: {_count(problems, 'problem')} found", _RED, color)
+    else:
+        summary = _paint("agentleash doctor: healthy", _GREEN, color)
+    return "\n".join([f"{_paint('agentleash doctor:', _BOLD, color)} {_printable(os.fspath(root))}", *lines, summary])
 
 
 def format_history(sizes: Sequence[int], max_lines: int) -> str:

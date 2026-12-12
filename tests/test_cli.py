@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -363,3 +364,106 @@ def test_all_rules_off_is_not_reported_as_a_pass(project, run):
 
     assert code == 0
     assert out == "agentleash: every rule is off or bypassed, nothing was checked\n"
+
+
+# check --json
+
+
+def test_json_for_a_pass(project, run):
+    project.stage("app.py", "x = 1\ny = 2\n")
+
+    code, out, err = run("check", "--json")
+
+    assert (code, err) == (0, "")
+    assert json.loads(out) == {
+        "version": 1,
+        "status": "passed",
+        "source": "staged changes",
+        "files": 1,
+        "added": 2,
+        "removed": 0,
+        "violations": [],
+        "warnings": [],
+        "bypassed": [],
+        "disabled": [],
+    }
+
+
+def test_json_for_a_violation_keeps_the_exit_code(project, run):
+    project.stage("test_app.py", TEST_AFTER)
+
+    code, out, err = run("check", "--json")
+
+    data = json.loads(out)
+    assert (code, err) == (1, "")
+    assert data["status"] == "blocked"
+    assert [v["rule"] for v in data["violations"]] == ["deleted"]
+    assert set(data["violations"][0]) == {"rule", "file", "line", "message"}
+    assert data["violations"][0]["file"] == "test_app.py"
+
+
+def test_json_lists_warnings_bypassed_and_disabled_rules(project, run, monkeypatch):
+    (project.path / ".agentleash.json").write_text(
+        '{"rules": {"deleted": "warn", "deps": "off"}}'
+    )
+    monkeypatch.setenv("AGENTLEASH_ALLOW", "budget")
+    project.stage("test_app.py", TEST_AFTER)
+
+    code, out, _ = run("check", "--json")
+
+    data = json.loads(out)
+    assert code == 0
+    assert data["status"] == "passed"
+    assert [w["rule"] for w in data["warnings"]] == ["deleted"]
+    assert data["bypassed"] == ["budget"]
+    assert data["disabled"] == ["deps"]
+
+
+def test_json_says_unchecked_when_nothing_was_checked(project, run, monkeypatch):
+    monkeypatch.setenv("AGENTLEASH_ALLOW", "all")
+
+    code, out, _ = run("check", "--json")
+
+    assert code == 0
+    assert json.loads(out)["status"] == "unchecked"
+
+
+def test_json_error_is_valid_json_and_still_goes_to_stderr(tmp_path, monkeypatch, run):
+    monkeypatch.chdir(tmp_path)
+
+    code, out, err = run("check", "--json")
+
+    assert code == 2
+    assert json.loads(out) == {
+        "version": 1,
+        "status": "error",
+        "error": "not inside a git working tree",
+    }
+    assert "not inside a git working tree" in err
+
+
+def test_json_escapes_hostile_paths(project, run):
+    project.stage("evil\x1b[2J.py", "x = 1\n")
+
+    _, out, _ = run("check", "--json")
+
+    assert "\x1b" not in out
+    assert json.loads(out)["files"] == 1
+
+
+def test_json_works_with_base(project, run):
+    project.stage("app.py", "x = 1\n")
+    project.git("commit", "-qm", "add app")
+
+    code, out, _ = run("check", "--base", "HEAD~1", "--json")
+
+    assert code == 0
+    assert json.loads(out)["source"] == "changes since HEAD~1"
+
+
+def test_new_commands_are_listed_in_help(run):
+    _, out, _ = run("--help")
+
+    for name in ("check", "init", "demo", "doctor", "completions"):
+        assert name in out
+    assert "hook" not in out.replace("hooks", "")

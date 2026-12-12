@@ -10,6 +10,15 @@ from pathlib import Path
 # An uncommented line of a hook script that runs the check.
 RUNS_CHECK = re.compile(rb"^[^#\n]*\bagentleash\s+check\b", re.MULTILINE)
 
+# Hook managers own .git/hooks/pre-commit and regenerate it, so the check has to
+# go in their config instead.
+PRE_COMMIT_CONFIG = ".pre-commit-config.yaml"
+LEFTHOOK_CONFIGS = tuple(
+    f"{dot}lefthook{suffix}"
+    for dot in ("", ".")
+    for suffix in (".yml", ".yaml", ".json", ".toml")
+)
+
 
 class GitError(Exception):
     """Git failed or its output was unusable. The CLI maps this to exit code 2."""
@@ -53,14 +62,29 @@ def pre_commit_path(root: Path) -> Path:
     return hooks / "pre-commit"
 
 
-def commit_runs_check(root: Path) -> bool:
-    """Whether committing in this repository would run agentleash."""
-    # The pre-commit framework runs hooks from its own config, not from a script.
-    framework = root / ".pre-commit-config.yaml"
-    if framework.is_file() and b"agentleash" in framework.read_bytes():
-        return True
+def hook_managers(root: Path) -> list[tuple[str, str]]:
+    """Return (manager, config file) for each hook manager this repository configures."""
+    found = []
+    lefthook = next((n for n in LEFTHOOK_CONFIGS if (root / n).is_file()), None)
+    if lefthook:
+        found.append(("lefthook", lefthook))
+    if (root / PRE_COMMIT_CONFIG).is_file():
+        found.append(("pre-commit", PRE_COMMIT_CONFIG))
+    return found
+
+
+def script_runs_check(root: Path) -> bool:
+    """Whether the pre-commit script git would run calls agentleash."""
     hook = pre_commit_path(root)
     if not hook.is_file() or not RUNS_CHECK.search(hook.read_bytes()):
         return False
     # Git skips a hook that is not executable. Husky runs its scripts with sh.
     return hook.parent.name == ".husky" or os.access(hook, os.X_OK)
+
+
+def commit_runs_check(root: Path) -> bool:
+    """Whether committing in this repository would run agentleash."""
+    for _, config in hook_managers(root):
+        if b"agentleash" in (root / config).read_bytes():
+            return True
+    return script_runs_check(root)
