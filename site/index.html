@@ -268,6 +268,9 @@ section{padding:128px 0 0}
 .fmain .install code{white-space:normal;overflow-wrap:anywhere;line-height:1.5;padding:12px 0}
 .fmain .tabpanel .install:first-child{border-top-left-radius:0}
 .install .os{flex:none;font:600 12px/1 var(--sans);letter-spacing:.02em;color:var(--t-dim);border:1px solid var(--t-dim);border-radius:5px;padding:5px 7px}
+.fmain .cap{font:600 13px/1.2 var(--sans);color:var(--ink-2);margin:16px 0 6px}
+.fmain .install.block{align-items:flex-start}
+.fmain .install.block code{white-space:pre;overflow-x:auto;line-height:1.6;padding:12px 0}
 .fmain details{margin-top:14px}
 .fmain summary{cursor:pointer;font-weight:600;font-size:14.5px;color:var(--ink-2)}
 .init-out{margin-top:10px}
@@ -615,6 +618,26 @@ Half changed 90 or fewer.</div></div></div>
         </div>
         <div class="ftext">
           <p>The config and the Claude Code settings live in the repository. The git hook lives in each clone, so every contributor runs <code>agentleash init</code> once.</p>
+        </div>
+      </div>
+      <div class="fstep">
+        <div class="fmain">
+          <h3><span class="n">4</span>Check it in CI too</h3>
+          <p class="cap">GitHub Actions</p>
+          <div class="install block" role="group" aria-label="Workflow step"><code id="c-gha">- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: rkeshri04/agentleash@v1.0.4</code><button type="button" data-copy="#c-gha">Copy</button></div>
+          <p class="cap">pre-commit framework</p>
+          <div class="install block" role="group" aria-label="pre-commit config"><code id="c-pc">repos:
+  - repo: https://github.com/rkeshri04/agentleash
+    rev: v1.0.4
+    hooks:
+      - id: agentleash</code><button type="button" data-copy="#c-pc">Copy</button></div>
+        </div>
+        <div class="ftext">
+          <p>Optional. Local hooks can be skipped with <code>--no-verify</code>; a CI job cannot. The Action compares a pull request with its base branch and fails the job when a rule blocks.</p>
+          <p><code>fetch-depth: 0</code> is needed so the base branch is in the clone. The pre-commit snippet is an alternative to the one <code>agentleash init</code> prints.</p>
         </div>
       </div>
       <div class="aside-note"><b>Changed your hooks folder later?</b> If you set up Husky or change git's hooks folder after <code>init</code>, run <code>agentleash init</code> again. The old folder is no longer read, so commits would go unchecked without any message.</div>

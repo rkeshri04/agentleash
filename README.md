@@ -86,6 +86,33 @@ With lefthook or the pre-commit framework, which regenerate git's hook, `init` l
 
 Commit `.agentleash.json` and `.claude/settings.json` to share the setup. The pre-commit hook lives in your local clone, so unless your hooks directory is committed (as with Husky), each contributor runs `agentleash init` once.
 
+## Run it in CI
+
+The same check runs in GitHub Actions and in the pre-commit framework.
+
+**GitHub Actions** compares a pull request with its base branch and fails the job when a rule blocks:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: rkeshri04/agentleash@v1.0.4
+```
+
+`fetch-depth: 0` is required so the base branch exists in the clone; without it the action exits `2` and says so. Inputs: `base` (a ref to compare with, default the pull request's base), `package` (pin a version with `agentleash-cli==1.0.4`) and `working-directory`.
+
+**pre-commit framework**, as an alternative to the snippet `init` prints:
+
+```yaml
+repos:
+  - repo: https://github.com/rkeshri04/agentleash
+    rev: v1.0.4
+    hooks:
+      - id: agentleash
+```
+
+Add `args: [--base, origin/main]` with `stages: [pre-push]` to check a whole branch on push.
+
 ## Rules
 
 | Rule | Fails when |
