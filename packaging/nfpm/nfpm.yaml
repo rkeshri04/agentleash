@@ -1,0 +1,38 @@
+# Builds the .deb and .rpm. The workflow sets VERSION (release.py version --semver),
+# PYZ (the built zipapp) and COMPLETIONS (a directory holding the generated scripts).
+name: agentleash-cli
+arch: all
+platform: linux
+version: ${VERSION}
+version_schema: semver
+section: devel
+priority: optional
+maintainer: rkeshri04 <rkeshri04@users.noreply.github.com>
+description: Guardrail that stops AI coding agents shipping bloated or destructive diffs.
+homepage: https://github.com/rkeshri04/agentleash
+license: MIT
+
+depends:
+  - python3
+
+overrides:
+  deb:
+    depends:
+      - python3 (>= 3.10)
+  rpm:
+    depends:
+      - python3 >= 3.10
+
+contents:
+  - src: ${PYZ}
+    dst: /usr/bin/agentleash
+    file_info:
+      mode: 0755
+  - src: ${COMPLETIONS}/agentleash.bash
+    dst: /usr/share/bash-completion/completions/agentleash
+  - src: ${COMPLETIONS}/_agentleash
+    dst: /usr/share/zsh/site-functions/_agentleash
+  - src: ${COMPLETIONS}/agentleash.fish
+    dst: /usr/share/fish/vendor_completions.d/agentleash.fish
+  - src: LICENSE
+    dst: /usr/share/doc/agentleash-cli/LICENSE

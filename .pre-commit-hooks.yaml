@@ -1,0 +1,8 @@
+- id: agentleash
+  name: agentleash
+  description: Block commits that bloat the diff, delete tests or error handlers, or add unused dependencies.
+  entry: agentleash check
+  language: python
+  pass_filenames: false
+  always_run: true
+  minimum_pre_commit_version: "2.9.0"

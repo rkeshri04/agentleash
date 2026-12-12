@@ -1,0 +1,58 @@
+name: agentleash
+description: Fail the job when a change bloats the diff, deletes tests or error handlers, or adds unused dependencies.
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  base:
+    description: >-
+      Branch or ref the change is compared with. Defaults to origin/<the pull request's base branch>,
+      or origin/<the default branch> outside pull requests.
+    required: false
+    default: ""
+  package:
+    description: >-
+      The pip requirement to install, for example "agentleash-cli==1.0.3" to pin a version,
+      or the path to a wheel.
+    required: false
+    default: agentleash-cli
+  working-directory:
+    description: Directory of the repository to check.
+    required: false
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      name: Install agentleash
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+      run: |
+        py=$(command -v python3 || command -v python) || { echo "::error::Python 3.10 or newer is required"; exit 2; }
+        "$py" -c 'import sys; sys.exit(sys.version_info < (3, 10))' \
+          || { echo "::error::Python 3.10 or newer is required"; exit 2; }
+        # A private venv keeps agentleash's python and pip off the PATH of later steps.
+        venv="$RUNNER_TEMP/agentleash-venv"
+        "$py" -m venv "$venv"
+        if [ -d "$venv/Scripts" ]; then bin="$venv/Scripts"; else bin="$venv/bin"; fi
+        "$bin/python" -m pip install --quiet --disable-pip-version-check "$PACKAGE"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+
+    - name: Check the change
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BIN: ${{ steps.install.outputs.bin }}
+        BASE: ${{ inputs.base }}
+        PR_BASE: ${{ github.base_ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        base="${BASE:-origin/${PR_BASE:-$DEFAULT_BRANCH}}"
+        if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+          echo "::error::Cannot find '$base'. Use actions/checkout with fetch-depth: 0 so the base branch is fetched."
+          exit 2
+        fi
+        "$BIN/agentleash" check --base "$base"
