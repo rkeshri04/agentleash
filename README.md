@@ -13,13 +13,29 @@ An agent removes a test assertion, drops an error handler and adds a package it 
 
 ## Install
 
+You need Python 3.10 or newer and `git`. Pick any one:
+
+| Tool | Command |
+| :--- | :--- |
+| npm | `npm install -g agentleash-cli` |
+| Homebrew | `brew tap rkeshri04/agentleash && brew install agentleash-cli` |
+| uv | `uv tool install agentleash-cli` |
+| pipx | `pipx install agentleash-cli` |
+| pip | `python3 -m pip install --user agentleash-cli` |
+| Script (macOS, Linux) | `curl -fsSL https://raw.githubusercontent.com/rkeshri04/agentleash/main/install.sh \| sh` |
+| Script (Windows PowerShell) | `irm https://raw.githubusercontent.com/rkeshri04/agentleash/main/install.ps1 \| iex` |
+
+The scripts use the first of uv, pipx and `pip --user` that they find, print the command before running it, and never use `sudo`. The npm package is a thin launcher that runs the same Python code, so it also needs Python 3.10+.
+
+To try it without installing anything:
+
 ```sh
-uv tool install agentleash-cli
+uvx --from agentleash-cli agentleash demo
 # or
-pipx install agentleash-cli
+npx agentleash-cli demo
 ```
 
-The hooks call `agentleash` by name, so it must stay on your `PATH`. A one-off `uvx` run is not enough for `agentleash init`. If your shell cannot find `agentleash` after installing, run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal.
+The hooks call `agentleash` by name, so it must stay on your `PATH`. A one-off `uvx` or `npx` run is not enough for `agentleash init`. If your shell cannot find `agentleash` after installing, run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal.
 
 ## Set up a repository
 
@@ -171,7 +187,7 @@ agentleash catches careless changes. It is not a security boundary.
 
 1. Delete the `# >>> agentleash >>>` block from your pre-commit hook.
 2. Remove the `agentleash hook` entries from `.claude/settings.json`.
-3. Delete `.agentleash.json`, then run `uv tool uninstall agentleash-cli` or `pipx uninstall agentleash-cli`.
+3. Delete `.agentleash.json`, then remove the tool the way you installed it: `uv tool uninstall agentleash-cli`, `pipx uninstall agentleash-cli`, `python3 -m pip uninstall agentleash-cli`, `brew uninstall agentleash-cli` or `npm uninstall -g agentleash-cli`.
 
 ## Development
 

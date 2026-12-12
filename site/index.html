@@ -106,7 +106,8 @@ h1,h2,h3{margin:0;font-weight:700;letter-spacing:-.022em;line-height:1.02;font-v
 .hero-copy .lede{font-size:21px;line-height:1.45;color:var(--ink-2);max-width:25em}
 .hero-copy .lede b{color:var(--ink);font-weight:600}
 .hero-copy .lede.sub{margin-top:14px;font-size:18px}
-.hero-copy .install{margin-top:34px}
+.hero-copy .tabs{margin-top:34px}
+.hero-copy .tabs+.install{border-top-left-radius:0}
 .hero-copy .facts{margin-top:30px;flex-direction:column;gap:10px;padding-top:24px;border-top:1px solid var(--line)}
 .hero .term-body{font-size:12.5px;line-height:1.5;padding:16px 22px 18px;min-height:0;height:36em}
 .hero .term-body .agent,.hero .term-body .cmd{margin-top:.6em}
@@ -254,15 +255,23 @@ section{padding:128px 0 0}
 .out .foot span.cmdtxt{margin-left:auto;color:var(--t-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* setup */
-.setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:56px;align-items:start}
-.steps{margin:0;padding:0;list-style:none;counter-reset:s}
-.steps li{counter-increment:s;padding:0 0 34px 54px;position:relative}
-.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--paper);font-weight:700;display:grid;place-items:center;font-size:16px}
-.steps li::after{content:"";position:absolute;left:16.5px;top:42px;bottom:8px;width:1.5px;background:var(--line)}
-.steps li:last-child::after{display:none}
-.steps h3{font-size:1.5rem;margin-bottom:6px;line-height:1.1}
-.steps p{color:var(--ink-2);font-size:16.5px}
-.steps code{font-size:.85em;background:var(--paper-2);padding:2px 6px;border-radius:5px;color:var(--ink)}
+.flow{display:flex;flex-direction:column}
+.fstep{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:56px;padding:34px 0;border-top:1px solid var(--line);align-items:start}
+.fstep:first-child{border-top:0;padding-top:0}
+.fstep h3{display:flex;align-items:center;gap:14px;font-size:1.5rem;line-height:1.1;margin-bottom:18px}
+.fstep h3 .n{flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center;font:700 16px/1 var(--sans)}
+.ftext{padding-top:4px}
+.ftext p{color:var(--ink-2);font-size:16.5px}
+.ftext p+p{margin-top:12px}
+.ftext code{font-size:.85em;background:var(--paper-2);padding:2px 6px;border-radius:5px;color:var(--ink)}
+.fmain .install+.install{margin-top:10px}
+.fmain .install code{white-space:normal;overflow-wrap:anywhere;line-height:1.5;padding:12px 0}
+.fmain .tabpanel .install:first-child{border-top-left-radius:0}
+.install .os{flex:none;font:600 12px/1 var(--sans);letter-spacing:.02em;color:var(--t-dim);border:1px solid var(--t-dim);border-radius:5px;padding:5px 7px}
+.fmain details{margin-top:14px}
+.fmain summary{cursor:pointer;font-weight:600;font-size:14.5px;color:var(--ink-2)}
+.init-out{margin-top:10px}
+.init-out .term-body{min-height:0;padding:20px 22px;font-size:13.5px}
 .aside-note{margin-top:8px;padding:18px 20px;border-left:3px solid var(--cobalt);background:var(--cobalt-soft);border-radius:0 10px 10px 0;font-size:16px;color:var(--note-ink)}
 .aside-note b{color:var(--note-strong)}
 .aside-note code{background:var(--note-code);padding:2px 6px;border-radius:5px;font-size:.85em}
@@ -271,8 +280,6 @@ section{padding:128px 0 0}
 .tabs button[aria-selected=true]{background:var(--t-bg);color:#fff}
 .tabpanel{display:none}
 .tabpanel.on{display:block}
-.tabpanel .term{border-radius:0 12px 12px 12px;box-shadow:none}
-.tabpanel .term-body{min-height:0;padding:20px 22px;font-size:13.5px}
 
 /* config */
 .cfg{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:56px;align-items:start}
@@ -319,7 +326,7 @@ footer code{font-size:.88em;background:var(--paper-2);padding:2px 6px;border-rad
   .hero-grid{grid-template-columns:minmax(0,1fr);gap:32px}
   .hero-copy{padding-top:0;order:-1}
   .hero .term-body{height:auto;min-height:30em}
-  .hero-under,.sec-head,.rule,.guard,.setup,.cfg,.cmds,.limits{grid-template-columns:minmax(0,1fr);gap:30px}
+  .hero-under,.sec-head,.rule,.guard,.fstep,.cfg,.cmds,.limits{grid-template-columns:minmax(0,1fr);gap:30px}
   .try{grid-template-columns:minmax(0,1fr)}
   .panel{border-right:0;border-bottom:1.5px solid var(--ink)}
   .moments{grid-template-columns:minmax(0,1fr)}
@@ -397,12 +404,18 @@ footer code{font-size:.88em;background:var(--paper-2);padding:2px 6px;border-rad
     <div class="hero-copy">
       <p class="lede">When Claude Code finishes a turn, agentleash checks the uncommitted changes and <b>sends it back</b> to fix deleted tests, dropped error handling, unused dependencies and oversized diffs.</p>
       <p class="lede sub">A git pre-commit hook runs the same checks, whichever agent or person made the change.</p>
+      <div class="tabs" role="tablist" aria-label="Install with">
+        <button role="tab" aria-selected="true" data-cmd="npm install -g agentleash-cli">npm</button>
+        <button role="tab" aria-selected="false" data-cmd="brew tap rkeshri04/agentleash &amp;&amp; brew install agentleash-cli">Homebrew</button>
+        <button role="tab" aria-selected="false" data-cmd="uv tool install agentleash-cli">uv</button>
+        <button role="tab" aria-selected="false" data-cmd="pipx install agentleash-cli">pipx</button>
+      </div>
       <div class="install" role="group" aria-label="Install command">
         <span class="p">$</span>
-        <code id="installcmd">uv tool install agentleash-cli</code>
+        <code id="installcmd">npm install -g agentleash-cli</code>
         <button type="button" data-copy="#installcmd">Copy</button>
       </div>
-      <p class="install-note">or <a href="#setup">use pipx</a>. Then run <code style="font-family:var(--mono);font-size:.92em">agentleash init</code> inside a git repository.</p>
+      <p class="install-note">Also available as <a href="#setup">pip or an install script</a>. Try it first with <code style="font-family:var(--mono);font-size:.92em">npx agentleash-cli demo</code>. Then run <code style="font-family:var(--mono);font-size:.92em">agentleash init</code> inside a git repository.</p>
       <ul class="facts">
         <li>Under 100ms</li>
         <li>No LLM calls, no network</li>
@@ -546,31 +559,35 @@ footer code{font-size:.88em;background:var(--paper-2);padding:2px 6px;border-rad
       <h2>Install it, run init, forget about it.</h2>
       <p>agentleash needs Python 3.10 or newer and git. There is nothing else to install.</p>
     </div>
-    <div class="setup">
-      <ol class="steps">
-        <li>
-          <h3>Install the tool</h3>
-          <p>The hooks call <code>agentleash</code> by name, so keep it on your <code>PATH</code>. A one-off <code>uvx</code> run is not enough. If your shell cannot find it, run <code>uv tool update-shell</code> or <code>pipx ensurepath</code> and open a new terminal.</p>
-        </li>
-        <li>
-          <h3>Set up a repository</h3>
-          <p><code>agentleash init</code> writes the config, the git hook and the Claude Code hooks. It is safe to run again, and it never overwrites your existing hooks or settings. Husky, <code>core.hooksPath</code> and linked worktrees work. With lefthook or the pre-commit framework it prints the lines to add to their config instead. <code>agentleash doctor</code> checks that commits are covered.</p>
-        </li>
-        <li>
-          <h3>Share it with your team</h3>
-          <p>Commit <code>.agentleash.json</code> and <code>.claude/settings.json</code>. The pre-commit hook lives in each clone, so every contributor runs <code>agentleash init</code> once.</p>
-        </li>
-      </ol>
-      <div>
-        <div class="tabs" role="tablist">
-          <button role="tab" aria-selected="true" data-tab="t-uv">uv</button>
+    <div class="flow">
+      <div class="fstep">
+        <div class="fmain">
+          <h3><span class="n">1</span>Install the tool</h3>
+        <div class="tabs" role="tablist" aria-label="Install with">
+          <button role="tab" aria-selected="true" data-tab="t-npm">npm</button>
+          <button role="tab" aria-selected="false" data-tab="t-brew">Homebrew</button>
+          <button role="tab" aria-selected="false" data-tab="t-uv">uv</button>
           <button role="tab" aria-selected="false" data-tab="t-pipx">pipx</button>
-          <button role="tab" aria-selected="false" data-tab="t-init">agentleash init</button>
+          <button role="tab" aria-selected="false" data-tab="t-script">Script</button>
         </div>
-        <div class="tabpanel on" id="t-uv"><div class="term"><div class="term-body"><div class="ln"><span class="g">$</span> uv tool install agentleash-cli</div></div></div></div>
-        <div class="tabpanel" id="t-pipx"><div class="term"><div class="term-body"><div class="ln"><span class="g">$</span> pipx install agentleash-cli</div></div></div></div>
-        <div class="tabpanel" id="t-init"><div class="term"><div class="term-body"><div class="ln"><span class="g">$</span> cd your-project
-<span class="g">$</span> agentleash init
+        <div class="tabpanel on" id="t-npm"><div class="install" role="group" aria-label="Command"><span class="p">$</span><code id="c-npm">npm install -g agentleash-cli</code><button type="button" data-copy="#c-npm">Copy</button></div></div>
+        <div class="tabpanel" id="t-brew"><div class="install" role="group" aria-label="Command"><span class="p">$</span><code id="c-brew">brew tap rkeshri04/agentleash &amp;&amp; brew install agentleash-cli</code><button type="button" data-copy="#c-brew">Copy</button></div></div>
+        <div class="tabpanel" id="t-uv"><div class="install" role="group" aria-label="Command"><span class="p">$</span><code id="c-uv">uv tool install agentleash-cli</code><button type="button" data-copy="#c-uv">Copy</button></div></div>
+        <div class="tabpanel" id="t-pipx"><div class="install" role="group" aria-label="Command"><span class="p">$</span><code id="c-pipx">pipx install agentleash-cli</code><button type="button" data-copy="#c-pipx">Copy</button></div></div>
+        <div class="tabpanel" id="t-script"><div class="install" role="group" aria-label="Command"><span class="os">macOS · Linux</span><span class="p">$</span><code id="c-sh">curl -fsSL https://raw.githubusercontent.com/rkeshri04/agentleash/main/install.sh | sh</code><button type="button" data-copy="#c-sh">Copy</button></div><div class="install" role="group" aria-label="Command"><span class="os">Windows</span><span class="p">PS&gt;</span><code id="c-ps">irm https://raw.githubusercontent.com/rkeshri04/agentleash/main/install.ps1 | iex</code><button type="button" data-copy="#c-ps">Copy</button></div></div>
+        </div>
+        <div class="ftext">
+          <p>Pick the tool you already use and copy its command. The npm package is a thin launcher for the same Python code.</p>
+          <p>The hooks call <code>agentleash</code> by name, so keep it on your <code>PATH</code>. A one-off <code>uvx</code> or <code>npx</code> run is not enough. If your shell cannot find it, run <code>uv tool update-shell</code> or <code>pipx ensurepath</code> and open a new terminal.</p>
+        </div>
+      </div>
+      <div class="fstep">
+        <div class="fmain">
+          <h3><span class="n">2</span>Set up a repository</h3>
+          <div class="install" role="group" aria-label="Command"><span class="p">$</span><code id="c-init">agentleash init</code><button type="button" data-copy="#c-init">Copy</button></div>
+          <details>
+          <summary>What init prints</summary>
+          <div class="term init-out"><div class="term-body"><div class="ln"><span class="g">$</span> agentleash init
 agentleash init: /path/to/your-project (Python)
   <span class="g">created</span>   .agentleash.json
   <span class="g">created</span>   .git/hooks/pre-commit
@@ -582,9 +599,25 @@ agentleash init: /path/to/your-project (Python)
   max_new_files  how many files one commit may add</span>
 
 In your last 100 commits, 8 changed more than 500 lines.
-Half changed 90 or fewer.</div></div></div></div>
-        <div class="aside-note" style="margin-top:22px"><b>Changed your hooks folder later?</b> If you set up Husky or change git's hooks folder after <code>init</code>, run <code>agentleash init</code> again. The old folder is no longer read, so commits would go unchecked without any message.</div>
+Half changed 90 or fewer.</div></div></div>
+        </details>
+        </div>
+        <div class="ftext">
+          <p>Run it once inside a git repository. It writes the config, the git hook and the Claude Code hooks, and it never overwrites your existing hooks or settings, so it is safe to run again.</p>
+          <p>Husky, <code>core.hooksPath</code> and linked worktrees work. With lefthook or the pre-commit framework it prints the lines to add to their config instead. <code>agentleash doctor</code> checks that commits are covered.</p>
+        </div>
       </div>
+      <div class="fstep">
+        <div class="fmain">
+          <h3><span class="n">3</span>Share it with your team</h3>
+          <div class="install" role="group" aria-label="Command"><span class="p">$</span><code id="c-add">git add .agentleash.json .claude/settings.json</code><button type="button" data-copy="#c-add">Copy</button></div>
+          <div class="install" role="group" aria-label="Command"><span class="p">$</span><code id="c-commit">git commit -m "add agentleash"</code><button type="button" data-copy="#c-commit">Copy</button></div>
+        </div>
+        <div class="ftext">
+          <p>The config and the Claude Code settings live in the repository. The git hook lives in each clone, so every contributor runs <code>agentleash init</code> once.</p>
+        </div>
+      </div>
+      <div class="aside-note"><b>Changed your hooks folder later?</b> If you set up Husky or change git's hooks folder after <code>init</code>, run <code>agentleash init</code> again. The old folder is no longer read, so commits would go unchecked without any message.</div>
     </div>
   </section>
 
@@ -674,7 +707,7 @@ Half changed 90 or fewer.</div></div></div></div>
       <ol>
         <li>Delete the <code># >>> agentleash >>></code> block from your pre-commit hook.</li>
         <li>Remove the <code>agentleash hook</code> entries from <code>.claude/settings.json</code>.</li>
-        <li>Delete <code>.agentleash.json</code>, then run <code>uv tool uninstall agentleash-cli</code> or <code>pipx uninstall agentleash-cli</code>.</li>
+        <li>Delete <code>.agentleash.json</code>, then remove the tool the way you installed it: <code>uv tool uninstall agentleash-cli</code>, <code>pipx uninstall agentleash-cli</code>, <code>brew uninstall agentleash-cli</code> or <code>npm uninstall -g agentleash-cli</code>.</li>
       </ol>
     </details>
   </div>
@@ -859,10 +892,15 @@ Half changed 90 or fewer.</div></div></div></div>
   renderPlay();
 
   /* ---------- tabs ---------- */
-  $$('.tabs button').forEach(b => b.addEventListener('click', () => {
-    $$('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
-    $$('.tabpanel').forEach(p => p.classList.toggle('on', p.id === b.dataset.tab));
-  }));
+  // The hero tabs swap the command in the copy box; the setup tabs swap panels in their own group.
+  $$('.tabs').forEach(list => {
+    const buttons = [...list.querySelectorAll('button')];
+    buttons.forEach(b => b.addEventListener('click', () => {
+      buttons.forEach(x => x.setAttribute('aria-selected', x === b));
+      if (b.dataset.cmd) $('#installcmd').textContent = b.dataset.cmd;
+      else list.parentNode.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('on', p.id === b.dataset.tab));
+    }));
+  });
 })();
 </script>
 </body>
