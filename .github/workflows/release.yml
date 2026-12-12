@@ -118,7 +118,7 @@ jobs:
           case "${{ matrix.runner }}" in
             npx) npm init -y >/dev/null && npm install "$tarball" && run="npx --no-install agentleash" ;;
             pnpm) npm install -g pnpm && pnpm init >/dev/null && pnpm add "$tarball" && run="pnpm exec agentleash" ;;
-            yarn) npm install -g yarn && yarn init -y >/dev/null && yarn add "$tarball" && run="yarn agentleash" ;;
+            yarn) npm install -g yarn && yarn init -y >/dev/null && yarn add "$tarball" && run="yarn --silent agentleash" ;;
           esac
           echo "RUN=$run" >> "$GITHUB_ENV"
       - name: Demo, version and exit codes
@@ -136,7 +136,7 @@ jobs:
         env:
           AGENTLEASH_RUNNER: python
         run: |
-          time (python -m agentleash --version >/dev/null)
+          time (PYTHONPATH="$GITHUB_WORKSPACE/src" python -m agentleash --version >/dev/null)
           time ($RUN --version >/dev/null)
 
   publish-pypi:
