@@ -179,7 +179,8 @@ jobs:
         run: |
           tag=latest
           case "$GITHUB_REF_NAME" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) tag=next ;; esac
-          npm publish npm/*.tgz --tag "$tag"
+          # The ./ matters: a bare "npm/x.tgz" is read as the GitHub repo npm/x.tgz.
+          npm publish ./npm/*.tgz --tag "$tag"
 
   github-release:
     if: github.ref_type == 'tag'
