@@ -1,5 +1,7 @@
-# Builds the .deb and .rpm. The workflow sets VERSION (release.py version --semver),
-# PYZ (the built zipapp) and COMPLETIONS (a directory holding the generated scripts).
+# Builds the .deb and .rpm from the repository root. The workflow sets VERSION
+# (release.py version --semver) and stages the built zipapp and the generated
+# completion scripts under stage/. Content paths are fixed, since nfpm only expands
+# environment variables in them when an entry opts in.
 name: agentleash-cli
 arch: all
 platform: linux
@@ -24,15 +26,15 @@ overrides:
       - python3 >= 3.10
 
 contents:
-  - src: ${PYZ}
+  - src: stage/agentleash
     dst: /usr/bin/agentleash
     file_info:
       mode: 0755
-  - src: ${COMPLETIONS}/agentleash.bash
+  - src: stage/agentleash.bash
     dst: /usr/share/bash-completion/completions/agentleash
-  - src: ${COMPLETIONS}/_agentleash
+  - src: stage/_agentleash
     dst: /usr/share/zsh/site-functions/_agentleash
-  - src: ${COMPLETIONS}/agentleash.fish
+  - src: stage/agentleash.fish
     dst: /usr/share/fish/vendor_completions.d/agentleash.fish
   - src: LICENSE
     dst: /usr/share/doc/agentleash-cli/LICENSE
