@@ -154,7 +154,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - uses: Homebrew/actions/setup-homebrew@master
+      - uses: Homebrew/actions/setup-homebrew@main
       - uses: actions/download-artifact@v4
         with:
           name: dist
@@ -198,6 +198,9 @@ jobs:
         shell: bash
         env:
           AGENTLEASH_METHOD: ${{ matrix.method }}
+          # Ubuntu runners preset these to a shared /opt/pipx the job cannot write to.
+          PIPX_HOME: ${{ runner.temp }}/pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/pipx-bin
         run: |
           AGENTLEASH_PACKAGE=$(ls "$PWD"/dist/*.whl) sh install.sh | tee out.txt
           grep -Fx "agentleash $(python tools/release.py version)" out.txt
@@ -206,6 +209,9 @@ jobs:
         shell: pwsh
         env:
           AGENTLEASH_METHOD: ${{ matrix.method }}
+          # Ubuntu runners preset these to a shared /opt/pipx the job cannot write to.
+          PIPX_HOME: ${{ runner.temp }}/pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/pipx-bin
         run: |
           $env:AGENTLEASH_PACKAGE = (Get-ChildItem dist/*.whl).FullName
           $out = & ./install.ps1 | Out-String
@@ -333,7 +339,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: Homebrew/actions/setup-homebrew@master
+      - uses: Homebrew/actions/setup-homebrew@main
       - name: Install from the tap and test
         run: |
           brew tap rkeshri04/agentleash
