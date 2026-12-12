@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
+import json
 import shutil
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -96,3 +100,85 @@ def test_main_exit_codes(capsys):
     assert release.main(["check"]) == 0
     assert release.main(["check", "--tag", "v0.0.1"]) == 1
     assert "does not match" in capsys.readouterr().err
+
+
+@pytest.fixture
+def sdist(tree: Path) -> Path:
+    path = tree / f"agentleash_cli-{release.read_project_version(tree)}.tar.gz"
+    path.write_bytes(b"sdist bytes")
+    return path
+
+
+def formula_with(tree: Path, text: str) -> None:
+    (tree / release.FORMULA).write_text(text, encoding="utf-8")
+
+
+def test_formula_gets_the_sdist_checksum_and_nothing_else(tree: Path, sdist: Path):
+    template = (tree / release.FORMULA).read_text(encoding="utf-8")
+    rendered = release.render_formula(tree, sdist)
+    digest = hashlib.sha256(b"sdist bytes").hexdigest()
+    assert rendered == template.replace("0" * 64, digest)
+
+
+def test_formula_url_override(tree: Path, sdist: Path):
+    url = "https://files.pythonhosted.org/packages/ab/cd/agentleash_cli-1\\2.tar.gz"
+    rendered = release.render_formula(tree, sdist, url=url)
+    assert f'  url "{url}"' in rendered
+
+
+def test_formula_rejects_an_sdist_for_another_version(tree: Path):
+    stale = tree / "agentleash_cli-0.0.1.tar.gz"
+    stale.write_bytes(b"x")
+    with pytest.raises(SystemExit, match="not the sdist"):
+        release.render_formula(tree, stale)
+
+
+def test_formula_fails_loudly_when_the_template_changes_shape(tree: Path, sdist: Path):
+    formula_with(tree, 'class AgentleashCli < Formula\n  url "u"\nend\n')
+    with pytest.raises(SystemExit, match="exactly one match"):
+        release.render_formula(tree, sdist)
+
+
+def test_formula_installs_into_a_virtualenv_with_no_resources():
+    text = (ROOT / release.FORMULA).read_text(encoding="utf-8")
+    assert "include Language::Python::Virtualenv" in text
+    assert "virtualenv_install_with_resources" in text
+    assert "resource " not in text
+
+
+class FakePyPI:
+    def __init__(self, payloads: list):
+        self.payloads = payloads
+        self.calls = 0
+
+    def __call__(self, url, timeout):
+        payload = self.payloads[min(self.calls, len(self.payloads) - 1)]
+        self.calls += 1
+        if isinstance(payload, Exception):
+            raise payload
+        return io.BytesIO(json.dumps(payload).encode())
+
+
+def pypi_files(sha: str) -> dict:
+    return {"urls": [
+        {"packagetype": "bdist_wheel", "url": "https://x/wheel", "digests": {"sha256": "w"}},
+        {"packagetype": "sdist", "url": "https://x/sdist", "digests": {"sha256": sha}},
+    ]}
+
+
+def test_pypi_url_is_the_sdist_with_the_matching_checksum(monkeypatch):
+    monkeypatch.setattr(release.urllib.request, "urlopen", FakePyPI([pypi_files("abc")]))
+    assert release.pypi_sdist_url("1.0.0", "abc", delay=0) == "https://x/sdist"
+
+
+def test_pypi_url_waits_for_the_upload_to_appear(monkeypatch):
+    fake = FakePyPI([urllib.error.URLError("404"), pypi_files("other"), pypi_files("abc")])
+    monkeypatch.setattr(release.urllib.request, "urlopen", fake)
+    assert release.pypi_sdist_url("1.0.0", "abc", delay=0) == "https://x/sdist"
+    assert fake.calls == 3
+
+
+def test_pypi_url_refuses_a_different_sdist(monkeypatch):
+    monkeypatch.setattr(release.urllib.request, "urlopen", FakePyPI([pypi_files("other")]))
+    with pytest.raises(SystemExit, match="different sdist"):
+        release.pypi_sdist_url("1.0.0", "abc", attempts=2, delay=0)

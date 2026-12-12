@@ -5,14 +5,19 @@
   python3 tools/release.py stamp                  rewrite every file to match
   python3 tools/release.py version                print the pyproject.toml version
   python3 tools/release.py bundle-npm             copy the Python source into packaging/npm
+  python3 tools/release.py formula --sdist FILE   print the Homebrew formula for a built sdist
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import re
 import shutil
 import sys
+import time
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -108,6 +113,48 @@ def bundle_npm(root: Path) -> Path:
     return npm
 
 
+FORMULA = "packaging/homebrew/agentleash-cli.rb"
+FORMULA_URL = re.compile(r'(?<=^  url ")[^"]+(?=")', re.M)
+FORMULA_SHA = re.compile(r'(?<=^  sha256 ")[0-9a-f]{64}(?=")', re.M)
+
+
+def pypi_sdist_url(version: str, sha256: str, attempts: int = 12, delay: float = 5.0) -> str:
+    """Return the hashed files.pythonhosted.org URL Homebrew wants, once PyPI serves exactly this sdist."""
+    api = f"https://pypi.org/pypi/agentleash-cli/{version}/json"
+    last = "not published yet"
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(api, timeout=30) as response:
+                files = json.load(response)["urls"]
+        except OSError as error:
+            last = str(error)
+        else:
+            sdists = [f for f in files if f["packagetype"] == "sdist"]
+            if sdists and sdists[0]["digests"]["sha256"] == sha256:
+                return sdists[0]["url"]
+            last = "PyPI serves a different sdist than the one built"
+        if attempt + 1 < attempts:
+            time.sleep(delay)
+    raise SystemExit(f"cannot find the PyPI sdist for {version}: {last}")
+
+
+def render_formula(root: Path, sdist: Path, url: str | None = None, from_pypi: bool = False) -> str:
+    """Return the formula with the sdist's checksum; url defaults to the PyPI one in the template."""
+    version = read_project_version(root)
+    if sdist.name != f"agentleash_cli-{version}.tar.gz":
+        raise SystemExit(f"{sdist.name} is not the sdist for {version}")
+    digest = hashlib.sha256(sdist.read_bytes()).hexdigest()
+    if from_pypi:
+        url = pypi_sdist_url(version, digest)
+    text = (root / FORMULA).read_text(encoding="utf-8")
+    for pattern in (FORMULA_URL, FORMULA_SHA):
+        if len(pattern.findall(text)) != 1:
+            raise SystemExit(f"{FORMULA}: expected exactly one match for {pattern.pattern}")
+    # Callables, so a backslash or group reference in the url is never read as a template.
+    text = FORMULA_SHA.sub(lambda _: digest, text)
+    return FORMULA_URL.sub(lambda _: url, text) if url else text
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -115,6 +162,11 @@ def main(argv: list[str] | None = None) -> int:
     check_cmd.add_argument("--tag", help="release tag that must equal v<version>")
     sub.add_parser("version", help="print the pyproject.toml version")
     sub.add_parser("bundle-npm", help="copy the Python source into packaging/npm for publishing")
+    formula_cmd = sub.add_parser("formula", help="print the Homebrew formula for a built sdist")
+    formula_cmd.add_argument("--sdist", required=True, type=Path, help="the agentleash_cli-<version>.tar.gz to checksum")
+    source = formula_cmd.add_mutually_exclusive_group()
+    source.add_argument("--url", help="download URL to write instead of the template's (for local tests)")
+    source.add_argument("--from-pypi", action="store_true", help="use the URL PyPI serves, after checking it is this sdist")
     sub.add_parser("stamp", help="write the pyproject.toml version into every file")
     args = parser.parse_args(argv)
 
@@ -124,6 +176,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "bundle-npm":
         print(f"bundled into {bundle_npm(ROOT).relative_to(ROOT)}")
+        return 0
+
+    if args.command == "formula":
+        print(render_formula(ROOT, args.sdist, args.url, args.from_pypi), end="")
         return 0
 
     if args.command == "stamp":

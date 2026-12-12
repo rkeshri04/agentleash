@@ -10,6 +10,8 @@ on:
       - ".github/workflows/release.yml"
       - "tools/release.py"
       - "packaging/**"
+      - "install.sh"
+      - "install.ps1"
       - "pyproject.toml"
   workflow_dispatch:
 
@@ -139,6 +141,98 @@ jobs:
           time (PYTHONPATH="$GITHUB_WORKSPACE/src" python -m agentleash --version >/dev/null)
           time ($RUN --version >/dev/null)
 
+  test-formula:
+    # Installs the formula from a throwaway local tap, pointed at the built sdist.
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: Homebrew/actions/setup-homebrew@master
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Install and test the formula
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          sdist=$(ls "$PWD"/dist/*.tar.gz)
+          brew tap-new --no-git local/agentleash
+          python tools/release.py formula --sdist "$sdist" --url "file://$sdist" \
+            > "$(brew --repository local/agentleash)/Formula/agentleash-cli.rb"
+          brew install --formula local/agentleash/agentleash-cli
+          brew test local/agentleash/agentleash-cli
+          test "$(agentleash --version)" = "agentleash $(python tools/release.py version)"
+
+  test-install-scripts:
+    # Runs the install scripts against the built wheel, once per method on each OS.
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        method: [uv, pipx, pip]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the tool being tested
+        if: matrix.method != 'pip'
+        run: python -m pip install ${{ matrix.method }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Run install.sh
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          AGENTLEASH_METHOD: ${{ matrix.method }}
+        run: |
+          AGENTLEASH_PACKAGE=$(ls "$PWD"/dist/*.whl) sh install.sh | tee out.txt
+          grep -Fx "agentleash $(python tools/release.py version)" out.txt
+      - name: Run install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          AGENTLEASH_METHOD: ${{ matrix.method }}
+        run: |
+          $env:AGENTLEASH_PACKAGE = (Get-ChildItem dist/*.whl).FullName
+          $out = & ./install.ps1 | Out-String
+          Write-Host $out
+          $want = "agentleash $(python tools/release.py version)"
+          if ($out -notmatch [regex]::Escape($want)) { throw "expected '$want' in the output" }
+
+  test-install-clean:
+    # A bare Python image has no uv or pipx, so this is the pip fallback on the oldest and newest Python.
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["python:3.10-slim", "python:3.13-slim"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Run install.sh
+        run: |
+          AGENTLEASH_PACKAGE=$(ls "$PWD"/dist/*.whl) sh install.sh | tee out.txt
+          grep -Fx "agentleash $(python tools/release.py version)" out.txt
+
   publish-pypi:
     # Trusted publishing: no token is stored; PyPI trusts this workflow and environment.
     if: github.ref_type == 'tag'
@@ -157,7 +251,8 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   publish-npm:
-    # Needs the NPM_TOKEN repository secret (an npm automation token).
+    # Trusted publishing: npm trusts this workflow (set on the package's npm
+    # settings page), so no token is stored.
     if: github.ref_type == 'tag'
     needs: [test-npm, publish-pypi]
     runs-on: ubuntu-latest
@@ -173,14 +268,77 @@ jobs:
         with:
           name: npm
           path: npm/
+      - name: Use an npm that supports trusted publishing
+        run: npm install -g npm@^11.5.1
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           tag=latest
           case "$GITHUB_REF_NAME" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) tag=next ;; esac
           # The ./ matters: a bare "npm/x.tgz" is read as the GitHub repo npm/x.tgz.
           npm publish ./npm/*.tgz --tag "$tag"
+
+  publish-homebrew:
+    # Stable releases only: pre-releases stay out of the tap so `brew install` never serves one.
+    # Needs the HOMEBREW_TAP_DEPLOY_KEY secret, the private half of a write deploy key on the tap repo.
+    if: github.ref_type == 'tag'
+    needs: [test-formula, publish-pypi]
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.kind.outputs.stable }}
+    steps:
+      - id: kind
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *a[0-9]*|*b[0-9]*|*rc[0-9]*) echo "stable=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "stable=true" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - if: steps.kind.outputs.stable == 'true'
+        uses: actions/checkout@v4
+      - if: steps.kind.outputs.stable == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - if: steps.kind.outputs.stable == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Update the tap
+        if: steps.kind.outputs.stable == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/tap_key
+          chmod 600 ~/.ssh/tap_key
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap_key -o IdentitiesOnly=yes"
+          git clone git@github.com:rkeshri04/homebrew-agentleash.git "$RUNNER_TEMP/tap"
+          mkdir -p "$RUNNER_TEMP/tap/Formula"
+          python tools/release.py formula --from-pypi --sdist "$(ls "$PWD"/dist/*.tar.gz)" \
+            > "$RUNNER_TEMP/tap/Formula/agentleash-cli.rb"
+          cd "$RUNNER_TEMP/tap"
+          git add Formula/agentleash-cli.rb
+          if git diff --cached --quiet; then echo "tap already up to date"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "agentleash-cli $GITHUB_REF_NAME"
+          git push origin HEAD
+
+  verify-homebrew:
+    if: needs.publish-homebrew.outputs.published == 'true'
+    needs: publish-homebrew
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@master
+      - name: Install from the tap and test
+        run: |
+          brew tap rkeshri04/agentleash
+          brew install rkeshri04/agentleash/agentleash-cli
+          brew test rkeshri04/agentleash/agentleash-cli
 
   github-release:
     if: github.ref_type == 'tag'
