@@ -1,15 +1,44 @@
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/rkeshri04/agentleash/main/assets/logo.svg" width="72" alt="">
+
 # agentleash
-[![PyPI](https://img.shields.io/pypi/v/agentleash-cli)](https://pypi.org/project/agentleash-cli/)
 
-Keep your coding agent on a leash. When Claude Code finishes a turn, agentleash checks the uncommitted changes and sends Claude back to fix deleted tests, dropped error handling, unused dependencies or oversized diffs. A git pre-commit hook runs the same checks at commit time, whichever agent or person made the change.
+**Keep your coding agent on a leash.**
 
-![A blocked git commit: agentleash reports a removed error handling block, a removed test check and an added package that no code uses](https://raw.githubusercontent.com/rkeshri04/agentleash/main/assets/blocked-commit.svg)
+[**rkeshri04.github.io/agentleash**](https://rkeshri04.github.io/agentleash/)
 
-An agent removes a test assertion, drops an error handler and adds a package it never imports, and the commit is blocked. Each finding is one line, so an agent can read it and correct itself. Run `agentleash demo` to see a sample report without touching a repository.
+Catches deleted tests, dropped error handling, unused dependencies and oversized diffs before they are committed.
 
-- **Deterministic:** plain rules over `git diff`. No LLM calls, no network.
-- **Fast:** typically under 100ms. Diffs that add dependencies take a little longer, because your source is searched for imports.
-- **No dependencies:** Python 3.10+ standard library and `git`.
+[![PyPI](https://img.shields.io/pypi/v/agentleash-cli?color=2740ff)](https://pypi.org/project/agentleash-cli/)
+[![npm](https://img.shields.io/npm/v/agentleash-cli?color=cb3837)](https://www.npmjs.com/package/agentleash-cli)
+![Python](https://img.shields.io/badge/python-%E2%89%A5_3.10-3776ab)
+![Dependencies](https://img.shields.io/badge/dependencies-0-2ea44f)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/rkeshri04/agentleash/blob/main/LICENSE)
+
+[Install](#install) · [Setup](#set-up-a-repository) · [Rules](#rules) · [CI](#run-it-in-ci) · [Configuration](#configuration) · [Limits](#limits)
+
+<br>
+
+<img src="https://raw.githubusercontent.com/rkeshri04/agentleash/main/assets/blocked-commit.svg" width="900" alt="A blocked git commit: agentleash reports a removed error handling block, a removed test check and an added package that no code uses">
+
+</div>
+
+## Why
+
+A coding agent can remove a test assertion, drop an error handler and add a package it never imports, all in one diff that is easy to skim past. agentleash checks for that. Each finding is one line, so the agent can read it and correct itself.
+
+## Features
+
+- **Fixes in the same session.** When Claude Code finishes a turn, the uncommitted changes are checked and Claude is sent back to fix blocking problems.
+- **Works with any agent.** A git pre-commit hook runs the same checks at commit time, whichever agent or person made the change.
+- **Hard to switch off quietly.** Claude Code has to ask you before it uses the usual routes around the checks.
+- **Deterministic.** Plain rules over `git diff`. No LLM calls, no network.
+- **Fast.** Typically under 100ms. Diffs that add dependencies take a little longer, because your source is searched for imports.
+- **No dependencies.** Python 3.10+ standard library and `git`.
+- **Runs in CI too**, as a GitHub Action or a pre-commit framework hook.
+
+To see a sample report without touching a repository, run `uvx --from agentleash-cli agentleash demo` or `npx agentleash-cli demo`.
 
 ## Install
 
@@ -26,14 +55,6 @@ You need Python 3.10 or newer and `git`. Pick any one:
 | Script (Windows PowerShell) | `irm https://raw.githubusercontent.com/rkeshri04/agentleash/main/install.ps1 \| iex` |
 
 The scripts use the first of uv, pipx and `pip --user` that they find, print the command before running it, and never use `sudo`. The npm package is a thin launcher that runs the same Python code, so it also needs Python 3.10+.
-
-To try it without installing anything:
-
-```sh
-uvx --from agentleash-cli agentleash demo
-# or
-npx agentleash-cli demo
-```
 
 The hooks call `agentleash` by name, so it must stay on your `PATH`. A one-off `uvx` or `npx` run is not enough for `agentleash init`. If your shell cannot find `agentleash` after installing, run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal.
 
